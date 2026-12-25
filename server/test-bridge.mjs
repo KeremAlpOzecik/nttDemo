@@ -368,7 +368,47 @@ try {
     else delete process.env.GOOGLE_API_KEY;
   }
 
-  console.log('PASS: server/test-bridge.mjs (12/12 groups)');
+  // 13. Large multiline JSON extraction with customHtmlOverlay (<style>, <script>, escaped quotes)
+  const htmlDoc = [
+    '<!DOCTYPE html>',
+    '<html lang="tr">',
+    '<head><style>:root { --accent: "#0070f2"; } body { font-family: system-ui; margin: 0; }</style></head>',
+    '<body>',
+    '<button id="btn" data-label="SAP Eşitle">Sipariş Oluştur</button>',
+    '<svg viewBox="0 0 24 24"><path d="M4 12h16"/></svg>',
+    '<script>',
+    'const msg = "BAPI \\"SO-4500089412\\" hazır {ok: true}";',
+    'document.getElementById("btn").addEventListener("click", () => alert(msg));',
+    '</script>',
+    '</body></html>',
+  ].join('\n');
+
+  const bigPayloadObj = {
+    assistantMessage: 'SAP bayi portalı hazırlandı.',
+    transcript: null,
+    versionLabel: 'İlk POC',
+    changeTags: ['SAP', 'ATP', 'Sepet'],
+    blueprint: {
+      appName: 'SAP S/4HANA Bayi Portalı',
+      renderMode: 'sandbox',
+      recommendedView: 'desktop',
+      pocCategory: 'sap-portal',
+      customHtmlOverlay: htmlDoc.repeat(4),
+    },
+  };
+  const bigJsonRaw = JSON.stringify(bigPayloadObj, null, 2);
+  const extractedRaw = extractJsonObject(bigJsonRaw);
+  const parsedRaw = JSON.parse(extractedRaw);
+  assert.equal(parsedRaw.blueprint.renderMode, 'sandbox');
+  assert.ok(parsedRaw.blueprint.customHtmlOverlay.includes('<style>'));
+  assert.ok(parsedRaw.blueprint.customHtmlOverlay.includes('<script>'));
+  assert.ok(parsedRaw.blueprint.customHtmlOverlay.includes('data-label="SAP Eşitle"'));
+
+  const bigFenced = `İşte yeni POC:\n\`\`\`json\n${bigJsonRaw}\n\`\`\`\nTamamlandı.`;
+  const parsedFenced = JSON.parse(extractJsonObject(bigFenced));
+  assert.equal(parsedFenced.blueprint.customHtmlOverlay.length, htmlDoc.repeat(4).length);
+
+  console.log('PASS: server/test-bridge.mjs (13/13 groups)');
 } finally {
   await new Promise((resolve) => server.close(resolve));
   fs.rmSync(tmpBase, { recursive: true, force: true });

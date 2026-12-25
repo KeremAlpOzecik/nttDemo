@@ -25,7 +25,7 @@ const ERROR_REPORTER_SCRIPT = `<script>
 
 export const SandboxIframe: React.FC<SandboxIframeProps> = ({
   html,
-  title = 'PitchForge Sandbox Önizleme',
+  title = 'PitchForge POC',
   onError,
 }) => {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
@@ -39,7 +39,7 @@ export const SandboxIframe: React.FC<SandboxIframeProps> = ({
     if (trimmed.toLowerCase().includes('<html')) {
       return trimmed.replace(/<html[^>]*>/i, (m) => `${m}<head>${ERROR_REPORTER_SCRIPT}</head>`);
     }
-    return `<!DOCTYPE html><html lang="tr"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" />${ERROR_REPORTER_SCRIPT}<style>body{margin:0;font-family:Inter,system-ui,sans-serif;}</style></head><body>${trimmed}</body></html>`;
+    return `<!DOCTYPE html><html lang="tr"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" />${ERROR_REPORTER_SCRIPT}<style>html,body{height:100%;margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif;}</style></head><body>${trimmed}</body></html>`;
   }, [html]);
 
   useEffect(() => {
@@ -61,7 +61,7 @@ export const SandboxIframe: React.FC<SandboxIframeProps> = ({
       title={title}
       sandbox="allow-scripts"
       srcDoc={srcDoc}
-      className="h-full w-full border-0 bg-white"
+      className="block h-full w-full border-0 bg-white"
     />
   );
 };

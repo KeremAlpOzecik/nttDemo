@@ -184,12 +184,114 @@ export default defineConfig({
     2
   );
 
-  const envExample = `VITE_FIREBASE_API_KEY=${firebaseConfig?.apiKey ? 'your_api_key_here' : ''}
+  const envExample = `VITE_SAP_ODATA_URL=
+VITE_FIREBASE_API_KEY=${firebaseConfig?.apiKey ? 'your_api_key_here' : ''}
 VITE_FIREBASE_AUTH_DOMAIN=${firebaseConfig?.authDomain || ''}
 VITE_FIREBASE_PROJECT_ID=${firebaseConfig?.projectId || ''}
 VITE_FIREBASE_STORAGE_BUCKET=${firebaseConfig?.storageBucket || ''}
 VITE_FIREBASE_MESSAGING_SENDER_ID=${firebaseConfig?.messagingSenderId || ''}
 VITE_FIREBASE_APP_ID=${firebaseConfig?.appId || ''}
+`;
+
+  const sapODataAdapterTs = `export interface SapOrderPayload {
+  customerCode: string;
+  plant: string;
+  items: { material: string; quantity: number; unit: string }[];
+}
+
+export interface SapOrderResult {
+  documentNumber: string;
+  status: 'CREATED' | 'BLOCKED_CREDIT';
+  source: 'live-odata' | 'mock';
+  latencyMs: number;
+}
+
+export interface SapAtpStock {
+  material: string;
+  plant: string;
+  availableQty: number;
+  unit: string;
+}
+
+const ODATA_BASE_URL = (import.meta.env.VITE_SAP_ODATA_URL || '').trim().replace(/\\/+$/, '');
+
+export const hasLiveSapEndpoint = Boolean(ODATA_BASE_URL);
+
+/**
+ * SAP S/4HANA OData v4 / BAPI adaptörü.
+ * VITE_SAP_ODATA_URL tanımlıysa canlı servisi çağırır, aksi halde mock veri döner.
+ */
+export async function checkAtpAvailability(
+  material: string,
+  plant = '1000'
+): Promise<SapAtpStock> {
+  if (!hasLiveSapEndpoint) {
+    return {
+      material,
+      plant,
+      availableQty: 120,
+      unit: 'EA',
+    };
+  }
+
+  const res = await fetch(
+    \`\${ODATA_BASE_URL}/API_MATERIAL_STOCK_SRV/A_MatlStkInAcctMod?$filter=Material eq '\${encodeURIComponent(material)}' and Plant eq '\${encodeURIComponent(plant)}'\`,
+    { headers: { Accept: 'application/json' } }
+  );
+  if (!res.ok) {
+    throw new Error(\`SAP OData ATP hatası: HTTP \${res.status}\`);
+  }
+  const json = (await res.json()) as {
+    d?: { results?: Array<{ MatlWrhsStkQtyInMatlBaseUnit?: string; MaterialBaseUnit?: string }> };
+  };
+  const first = json.d?.results?.[0];
+  return {
+    material,
+    plant,
+    availableQty: Number(first?.MatlWrhsStkQtyInMatlBaseUnit || 0),
+    unit: first?.MaterialBaseUnit || 'EA',
+  };
+}
+
+export async function createSapSalesOrder(payload: SapOrderPayload): Promise<SapOrderResult> {
+  const startedAt = performance.now();
+  if (!hasLiveSapEndpoint) {
+    await new Promise((r) => setTimeout(r, 420));
+    return {
+      documentNumber: \`SO-45000\${Math.floor(89412 + Math.random() * 500)}\`,
+      status: 'CREATED',
+      source: 'mock',
+      latencyMs: Math.round(performance.now() - startedAt),
+    };
+  }
+
+  const res = await fetch(\`\${ODATA_BASE_URL}/API_SALES_ORDER_SRV/A_SalesOrder\`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: JSON.stringify({
+      SalesOrderType: 'OR',
+      SoldToParty: payload.customerCode,
+      to_Item: payload.items.map((item) => ({
+        Material: item.material,
+        RequestedQuantity: String(item.quantity),
+        ProductionPlant: payload.plant,
+      })),
+    }),
+  });
+  if (!res.ok) {
+    throw new Error(\`SAP SD sipariş hatası: HTTP \${res.status}\`);
+  }
+  const data = (await res.json()) as { d?: { SalesOrder?: string } };
+  return {
+    documentNumber: data.d?.SalesOrder || 'SO-UNKNOWN',
+    status: 'CREATED',
+    source: 'live-odata',
+    latencyMs: Math.round(performance.now() - startedAt),
+  };
+}
 `;
 
   const indexCss = `@import "tailwindcss";
@@ -275,10 +377,7 @@ export const db = dbInstance;
   const viteEnvDts = `/// <reference types="vite/client" />
 `;
 
-  // Strip studio-only fields from serialized blueprint to keep exported app clean & strictly typed
   const exportedBlueprint: AppBlueprint = { ...blueprint };
-  delete exportedBlueprint.customHtmlOverlay;
-  delete exportedBlueprint.renderMode;
 
   const blueprintTs = `export interface ThemeTokens {
   primary: string;
@@ -397,6 +496,11 @@ export interface AppBlueprint {
   sector: string;
   theme: ThemeTokens;
   pages: AppPageSpec[];
+  customHtmlOverlay?: string;
+  renderMode?: 'blueprint' | 'sandbox';
+  recommendedView?: 'desktop' | 'mobile' | 'split';
+  pocCategory?: 'sap-portal' | 'field-mobile' | 'consumer-mobile' | 'custom';
+  integration?: string;
   animationStyle: 'smooth' | 'snappy' | 'executive';
   featuresSummary: string[];
 }
@@ -793,7 +897,7 @@ const DataTableCard: React.FC<{ table: TableSpec; isDark: boolean }> = ({ table,
   );
 };
 
-export default function App() {
+function BlueprintDashboard() {
   const { theme, pages } = APP_BLUEPRINT;
   const isDark = theme.mode === 'dark';
   const [activePageId, setActivePageId] = useState(pages[0]?.id || '');
@@ -1104,6 +1208,22 @@ export default function App() {
     </div>
   );
 }
+
+export default function App() {
+  if (APP_BLUEPRINT.renderMode === 'sandbox' && APP_BLUEPRINT.customHtmlOverlay) {
+    return (
+      <div className="h-screen w-screen overflow-hidden" style={{ backgroundColor: APP_BLUEPRINT.theme.background }}>
+        <iframe
+          title={APP_BLUEPRINT.appName}
+          sandbox="allow-scripts"
+          srcDoc={APP_BLUEPRINT.customHtmlOverlay}
+          className="block h-full w-full border-0"
+        />
+      </div>
+    );
+  }
+  return <BlueprintDashboard />;
+}
 `;
 
   const readmeMd = `# ${blueprint.appName} — ${blueprint.sector}
@@ -1172,6 +1292,7 @@ ${blueprint.featuresSummary.map((item) => `- ${item}`).join('\n')}
     'src/index.css': indexCss,
     'src/vite-env.d.ts': viteEnvDts,
     'src/firebase.ts': firebaseTs,
+    'src/services/sapODataAdapter.ts': sapODataAdapterTs,
     'src/blueprint.ts': blueprintTs,
     'src/main.tsx': mainTsx,
     'src/App.tsx': appTsx,

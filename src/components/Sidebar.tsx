@@ -9,6 +9,7 @@ interface SidebarProps {
   projects: ProjectSession[];
   activeProjectId: string;
   onSelectProject: (id: string) => void;
+  onOpenNewPoc: () => void;
   onCreateNewProject: (preset?: PresetCatalogEntry) => void;
   onDeleteProject: (id: string) => void;
   presets: PresetCatalogEntry[];
@@ -20,6 +21,7 @@ export function Sidebar({
   projects,
   activeProjectId,
   onSelectProject,
+  onOpenNewPoc,
   onCreateNewProject,
   onDeleteProject,
   presets,
@@ -49,11 +51,11 @@ export function Sidebar({
             <div className="p-2.5">
               <button
                 type="button"
-                onClick={() => onCreateNewProject()}
+                onClick={onOpenNewPoc}
                 className="w-full h-8 px-3 rounded-lg bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
-                Yeni Proje
+                Yeni POC
               </button>
             </div>
 

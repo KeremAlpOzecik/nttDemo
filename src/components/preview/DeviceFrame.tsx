@@ -69,7 +69,7 @@ export const DesktopFrame: React.FC<DesktopFrameProps> = ({
       </div>
 
       {/* Viewport */}
-      <div className="relative min-h-0 flex-1 overflow-auto">{children}</div>
+      <div className="relative min-h-0 flex-1 overflow-hidden">{children}</div>
     </div>
   );
 };
@@ -99,17 +99,17 @@ export const MobileFrame: React.FC<MobileFrameProps> = ({
   return (
     <div className="flex h-full w-full items-center justify-center p-2">
       <div
-        className={`relative flex flex-col overflow-hidden rounded-[42px] border-[6px] border-zinc-800 bg-[#09090b] shadow-2xl ring-1 ring-white/[0.1] ${
+        className={`relative flex flex-col overflow-hidden rounded-[44px] border-[7px] border-zinc-800 bg-[#09090b] shadow-2xl ring-1 ring-white/[0.1] ${
           scale === 'split'
-            ? 'h-[620px] max-h-full w-[306px] shrink-0'
-            : 'h-[680px] max-h-full w-[336px] shrink-0'
+            ? 'h-[660px] max-h-full w-[320px] shrink-0'
+            : 'h-[810px] max-h-full w-[390px] max-w-full shrink-0'
         }`}
       >
         {/* Minimal side buttons */}
-        <div className="pointer-events-none absolute -left-[8px] top-24 h-7 w-[2px] rounded-l bg-zinc-700" />
-        <div className="pointer-events-none absolute -left-[8px] top-36 h-11 w-[2px] rounded-l bg-zinc-700" />
-        <div className="pointer-events-none absolute -left-[8px] top-52 h-11 w-[2px] rounded-l bg-zinc-700" />
-        <div className="pointer-events-none absolute -right-[8px] top-32 h-14 w-[2px] rounded-r bg-zinc-700" />
+        <div className="pointer-events-none absolute -left-[9px] top-24 h-7 w-[2px] rounded-l bg-zinc-700" />
+        <div className="pointer-events-none absolute -left-[9px] top-36 h-11 w-[2px] rounded-l bg-zinc-700" />
+        <div className="pointer-events-none absolute -left-[9px] top-52 h-11 w-[2px] rounded-l bg-zinc-700" />
+        <div className="pointer-events-none absolute -right-[9px] top-32 h-14 w-[2px] rounded-r bg-zinc-700" />
 
         {/* Status Bar + Dynamic Island */}
         <div
@@ -119,7 +119,7 @@ export const MobileFrame: React.FC<MobileFrameProps> = ({
         >
           <span className="tabular-nums">{timeStr}</span>
 
-          <div className="absolute left-1/2 top-2 flex h-[21px] w-[84px] -translate-x-1/2 items-center justify-end rounded-full bg-black px-2 ring-1 ring-white/10">
+          <div className="absolute left-1/2 top-2 flex h-[22px] w-[88px] -translate-x-1/2 items-center justify-end rounded-full bg-black px-2 ring-1 ring-white/10">
             <span className="h-2 w-2 rounded-full bg-zinc-900 ring-1 ring-zinc-700" />
           </div>
 
@@ -140,7 +140,7 @@ export const MobileFrame: React.FC<MobileFrameProps> = ({
           }`}
         >
           <span
-            className={`h-1 w-24 rounded-full ${
+            className={`h-1 w-28 rounded-full ${
               isDark ? 'bg-white/20' : 'bg-zinc-900/20'
             }`}
           />

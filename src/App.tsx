@@ -8,12 +8,23 @@ import type {
   ViewMode,
 } from './types/studio';
 import { PreviewStage } from './components/preview/PreviewStage';
-import { PIPE_SALES_BLUEPRINT, PRESET_BLUEPRINTS } from './templates/presets';
+import {
+  CONSUMER_COFFEE_BLUEPRINT,
+  DEFAULT_POC_BLUEPRINT,
+  FIELD_SERVICE_BLUEPRINT,
+  PRESET_BLUEPRINTS,
+  SAP_PORTAL_BLUEPRINT,
+} from './templates/presets';
 import { HeaderBar } from './components/HeaderBar';
 import { Sidebar } from './components/Sidebar';
 import { ChatPanel } from './components/ChatPanel';
 import { SettingsModal } from './components/SettingsModal';
 import { ExportModal } from './components/ExportModal';
+import {
+  buildThemedPocBlueprint,
+  NewPocModal,
+  type NewPocSpec,
+} from './components/NewPocModal';
 import { generateBlueprintRevision, type PresetCatalogEntry } from './services/geminiClient';
 import {
   DEFAULT_GEMINI_MODEL,
@@ -28,7 +39,7 @@ import {
   syncProjectToFirebase,
 } from './services/firebaseService';
 
-const STORAGE_PROJECTS_KEY = 'projects_v1';
+const STORAGE_PROJECTS_KEY = 'projects_v2';
 const STORAGE_SETTINGS_KEY = 'settings_v1';
 
 const DEFAULT_SETTINGS: StudioSettings = {
@@ -45,7 +56,7 @@ function createUid(prefix: string): string {
 
 function buildProjectFromBlueprint(
   blueprint: AppBlueprint,
-  options?: { id?: string }
+  options?: { id?: string; welcomeText?: string }
 ): ProjectSession {
   const now = new Date().toISOString();
   const cloned = JSON.parse(JSON.stringify(blueprint)) as AppBlueprint;
@@ -53,8 +64,8 @@ function buildProjectFromBlueprint(
   const v1: RevisionVersion = {
     id: v1Id,
     versionNumber: 1,
-    label: 'İlk Taslak',
-    summary: `${cloned.clientName} başlangıç prototipi`,
+    label: 'İlk POC',
+    summary: `${cloned.clientName} başlangıç POC prototipi`,
     changeTags: [],
     createdAt: now,
     source: 'preset',
@@ -64,7 +75,7 @@ function buildProjectFromBlueprint(
   const welcome: ChatMessage = {
     id: createUid('msg'),
     role: 'assistant',
-    content: 'Hazır. Neyi değiştirelim?',
+    content: options?.welcomeText ?? 'Hazır. Neyi değiştirelim?',
     createdAt: now,
     versionId: v1Id,
   };
@@ -83,25 +94,33 @@ function buildProjectFromBlueprint(
   };
 }
 
+function createInitialFlagshipProjects(): ProjectSession[] {
+  return [
+    buildProjectFromBlueprint(SAP_PORTAL_BLUEPRINT, { id: 'poc_sap_b2b_portal' }),
+    buildProjectFromBlueprint(FIELD_SERVICE_BLUEPRINT, { id: 'poc_bosch_field_service' }),
+    buildProjectFromBlueprint(CONSUMER_COFFEE_BLUEPRINT, { id: 'poc_gloria_jeans_mobile' }),
+  ];
+}
+
 export default function App() {
   const [settings, setSettings] = useState<StudioSettings>(DEFAULT_SETTINGS);
   const [hasServerKey, setHasServerKey] = useState(false);
-  const [projects, setProjects] = useState<ProjectSession[]>(() => [
-    buildProjectFromBlueprint(PIPE_SALES_BLUEPRINT, { id: 'proj_anadolu_boru_flagship' }),
-  ]);
-  const [activeProjectId, setActiveProjectId] = useState<string>('proj_anadolu_boru_flagship');
-  const [viewMode, setViewMode] = useState<ViewMode>('desktop');
+  const [projects, setProjects] = useState<ProjectSession[]>(createInitialFlagshipProjects);
+  const [activeProjectId, setActiveProjectId] = useState<string>('poc_sap_b2b_portal');
+  const [viewMode, setViewMode] = useState<ViewMode>(
+    SAP_PORTAL_BLUEPRINT.recommendedView ?? 'desktop'
+  );
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [newPocOpen, setNewPocOpen] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
   const [firebaseStatus, setFirebaseStatus] = useState<'connected' | 'local' | 'syncing'>('local');
   const hydratedRef = useRef(false);
 
   const presets: PresetCatalogEntry[] = PRESET_BLUEPRINTS;
 
-  // Hydrate settings, projects, and server Gemini .env status on mount
   useEffect(() => {
     let active = true;
     (async () => {
@@ -137,9 +156,15 @@ export default function App() {
           if (Array.isArray(parsed) && parsed.length > 0 && parsed[0]?.versions?.length > 0) {
             setProjects(parsed);
             setActiveProjectId(parsed[0].id);
+            const firstVer =
+              parsed[0].versions.find((v) => v.id === parsed[0].activeVersionId) ??
+              parsed[0].versions[parsed[0].versions.length - 1];
+            if (firstVer?.blueprint.recommendedView) {
+              setViewMode(firstVer.blueprint.recommendedView);
+            }
           }
         } catch {
-          // Keep default flagship project
+          // Keep 3 flagship enterprise POCs
         }
       }
 
@@ -249,12 +274,29 @@ export default function App() {
     });
   }, []);
 
+  const handleSelectProject = useCallback(
+    (id: string) => {
+      setActiveProjectId(id);
+      const target = projects.find((p) => p.id === id);
+      const ver =
+        target?.versions.find((v) => v.id === target.activeVersionId) ??
+        target?.versions[target.versions.length - 1];
+      if (ver?.blueprint.recommendedView) {
+        setViewMode(ver.blueprint.recommendedView);
+      }
+    },
+    [projects]
+  );
+
   const handleCreateNewProject = useCallback(
     (preset?: PresetCatalogEntry) => {
-      const chosenBlueprint = preset?.blueprint ?? PIPE_SALES_BLUEPRINT;
+      const chosenBlueprint = preset?.blueprint ?? DEFAULT_POC_BLUEPRINT;
       const newProj = buildProjectFromBlueprint(chosenBlueprint);
       setProjects((prev) => [newProj, ...prev]);
       setActiveProjectId(newProj.id);
+      if (chosenBlueprint.recommendedView) {
+        setViewMode(chosenBlueprint.recommendedView);
+      }
       void persistProjectCloud(newProj);
     },
     [persistProjectCloud]
@@ -290,17 +332,21 @@ export default function App() {
     [activeProject.id]
   );
 
-  const runRevision = useCallback(
-    async (payload: {
-      text: string;
-      inputType: 'text' | 'voice';
-      audioBase64?: string;
-      audioMimeType?: string;
-      durationSec?: number;
-    }) => {
+  const runRevisionForTarget = useCallback(
+    async (
+      targetProject: ProjectSession,
+      targetBlueprint: AppBlueprint,
+      payload: {
+        text: string;
+        inputType: 'text' | 'voice';
+        audioBase64?: string;
+        audioMimeType?: string;
+        durationSec?: number;
+      }
+    ) => {
       if (isGenerating) return;
 
-      const projectId = activeProject.id;
+      const projectId = targetProject.id;
       const now = new Date().toISOString();
       const userMsgId = createUid('msg');
 
@@ -326,8 +372,8 @@ export default function App() {
       try {
         const result = await generateBlueprintRevision({
           prompt: payload.text,
-          currentBlueprint: activeBlueprint,
-          history: activeProject.messages,
+          currentBlueprint: targetBlueprint,
+          history: targetProject.messages,
           apiKey: settings.geminiApiKey,
           hasServerKey,
           model: settings.geminiModel,
@@ -337,7 +383,7 @@ export default function App() {
         });
 
         const nextVerNum =
-          activeProject.versions.reduce((max, v) => Math.max(max, v.versionNumber), 0) + 1;
+          targetProject.versions.reduce((max, v) => Math.max(max, v.versionNumber), 0) + 1;
         const newVerId = createUid('ver');
         const finishedAt = new Date().toISOString();
 
@@ -361,7 +407,7 @@ export default function App() {
           changeTags: result.changeTags,
         };
 
-        const patchedMessages = activeProject.messages
+        const patchedMessages = targetProject.messages
           .concat(userMsg)
           .map((m) =>
             m.id === userMsgId && result.transcript
@@ -374,12 +420,12 @@ export default function App() {
           );
 
         const nextProjectSnapshot: ProjectSession = {
-          ...activeProject,
+          ...targetProject,
           clientName: result.blueprint.clientName,
           projectName: result.blueprint.appName,
           sector: result.blueprint.sector,
           updatedAt: finishedAt,
-          versions: [...activeProject.versions, newVersion],
+          versions: [...targetProject.versions, newVersion],
           activeVersionId: newVerId,
           messages: [...patchedMessages, assistantMsg],
         };
@@ -435,8 +481,6 @@ export default function App() {
       }
     },
     [
-      activeBlueprint,
-      activeProject,
       hasServerKey,
       isGenerating,
       persistProjectCloud,
@@ -446,16 +490,46 @@ export default function App() {
     ]
   );
 
+  const handleCreatePocFromWizard = useCallback(
+    (spec: NewPocSpec) => {
+      const baseBp =
+        spec.pocCategory === 'field-mobile'
+          ? FIELD_SERVICE_BLUEPRINT
+          : spec.pocCategory === 'consumer-mobile'
+            ? CONSUMER_COFFEE_BLUEPRINT
+            : SAP_PORTAL_BLUEPRINT;
+
+      const themedBlueprint = buildThemedPocBlueprint(baseBp, spec);
+      const newProject = buildProjectFromBlueprint(themedBlueprint, {
+        welcomeText: `${spec.clientName} POC hazır. Revizyon için yazın.`,
+      });
+
+      setProjects((prev) => [newProject, ...prev]);
+      setActiveProjectId(newProject.id);
+      setViewMode(spec.recommendedView);
+      void persistProjectCloud(newProject);
+
+      // If live Gemini is connected, immediately tailor the bespoke HTML POC!
+      if (isLiveGemini) {
+        void runRevisionForTarget(newProject, themedBlueprint, {
+          text: `${spec.clientName} için "${spec.brief}" talebine göre bu interaktif HTML5 POC'u özelleştir (${spec.integration}, ana renk ${spec.accentHex}).`,
+          inputType: 'text',
+        });
+      }
+    },
+    [isLiveGemini, persistProjectCloud, runRevisionForTarget]
+  );
+
   const handleSendText = useCallback(
     (text: string) => {
-      void runRevision({ text, inputType: 'text' });
+      void runRevisionForTarget(activeProject, activeBlueprint, { text, inputType: 'text' });
     },
-    [runRevision]
+    [activeBlueprint, activeProject, runRevisionForTarget]
   );
 
   const handleSendVoice = useCallback(
     (audioBase64: string, mimeType: string, transcript: string, durationSec: number) => {
-      void runRevision({
+      void runRevisionForTarget(activeProject, activeBlueprint, {
         text: transcript,
         inputType: 'voice',
         audioBase64,
@@ -463,24 +537,27 @@ export default function App() {
         durationSec,
       });
     },
-    [runRevision]
+    [activeBlueprint, activeProject, runRevisionForTarget]
   );
 
   const handleSelfHealError = useCallback(
     (errorMsg: string) => {
-      void runRevision({
+      void runRevisionForTarget(activeProject, activeBlueprint, {
         text: `Önizleme hatasını düzelt: ${errorMsg.slice(0, 120)}`,
         inputType: 'text',
       });
     },
-    [runRevision]
+    [activeBlueprint, activeProject, runRevisionForTarget]
   );
 
   return (
     <div className="h-screen w-screen flex flex-col overflow-hidden bg-[#09090b] text-zinc-100">
-      {/* Single 48px Studio Header */}
       <HeaderBar
         clientName={activeProject.clientName}
+        projects={projects}
+        activeProjectId={activeProject.id}
+        onSelectProject={handleSelectProject}
+        onOpenNewPoc={() => setNewPocOpen(true)}
         versions={activeProject.versions}
         activeVersion={activeVersion}
         onSelectVersion={handleSelectVersion}
@@ -501,7 +578,6 @@ export default function App() {
         isGenerating={isGenerating}
       />
 
-      {/* Main Workspace */}
       <div className="flex-1 min-h-0 flex overflow-hidden relative">
         {!isFullscreen && (
           <Sidebar
@@ -509,7 +585,8 @@ export default function App() {
             onClose={() => setSidebarOpen(false)}
             projects={projects}
             activeProjectId={activeProject.id}
-            onSelectProject={setActiveProjectId}
+            onSelectProject={handleSelectProject}
+            onOpenNewPoc={() => setNewPocOpen(true)}
             onCreateNewProject={handleCreateNewProject}
             onDeleteProject={handleDeleteProject}
             presets={presets}
@@ -517,11 +594,12 @@ export default function App() {
         )}
 
         {!isFullscreen && (
-          <div className="w-[330px] lg:w-[356px] xl:w-[376px] shrink-0 h-full min-h-0 flex flex-col">
+          <div className="w-[320px] lg:w-[348px] xl:w-[368px] shrink-0 h-full min-h-0 flex flex-col">
             <ChatPanel
               messages={activeProject.messages}
               versions={activeProject.versions}
               activeVersionId={activeProject.activeVersionId}
+              pocCategory={activeBlueprint.pocCategory}
               isGenerating={isGenerating}
               onSendText={handleSendText}
               onSendVoice={handleSendVoice}
@@ -543,6 +621,12 @@ export default function App() {
           />
         </main>
       </div>
+
+      <NewPocModal
+        open={newPocOpen}
+        onClose={() => setNewPocOpen(false)}
+        onCreatePoc={handleCreatePocFromWizard}
+      />
 
       <SettingsModal
         open={settingsOpen}

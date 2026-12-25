@@ -3,38 +3,43 @@ import type {
   AppPageSpec,
   ChartSpec,
   ChatMessage,
-  KpiMetric,
   ThemeTokens,
 } from '../types/studio';
 import { DEFAULT_GEMINI_MODEL, invokeGeminiGenerateBlueprint } from './tauriBridge';
 
-export const GEMINI_SYSTEM_PROMPT = `Sen PitchForge Studio'nun kıdemli Ürün Mimarı ve UI/UX uzmanısın.
-Görevin: Mevcut AppBlueprint JSON yapısını Türkçe metin veya sesli komuta göre eksiksiz güncellemek ve SADECE geçerli JSON döndürmektir.
+export const GEMINI_SYSTEM_PROMPT = `Sen PitchForge Studio'nun kıdemli Kurumsal Çözüm Mimarı ve Arayüz Tasarımcısısın.
+Görevin: Müşteri için 100% kendi içinde çalışan, ajans kalitesinde, etkileşimli bir HTML5+CSS3+JS prototipi ("renderMode": "sandbox", "customHtmlOverlay": "<!DOCTYPE html>...") üretmek veya mevcut HTML prototipini revize etmektir.
 
 DÖNDÜRÜLECEK JSON:
 {
-  "assistantMessage": "En fazla 15 kelimelik, tek cümlelik, dolgusuz net Türkçe özet.",
+  "assistantMessage": "En fazla 12 kelimelik, tek cümlelik, dolgusuz net Türkçe özet.",
   "transcript": "Ses kaydı varsa Türkçe döküm, yoksa boş string",
-  "versionLabel": "2-3 kelimelik kısa etiket (ör: 'Lacivert Tema')",
+  "versionLabel": "2-3 kelimelik kısa etiket (ör: 'Mor Tema')",
   "changeTags": ["En fazla 3 kısa etiket"],
-  "blueprint": { ...TAM GÜNCELLENMİŞ AppBlueprint... }
+  "blueprint": {
+    "appName": "...",
+    "clientName": "...",
+    "tagline": "...",
+    "domainPreview": "...",
+    "sector": "...",
+    "recommendedView": "desktop | mobile",
+    "pocCategory": "sap-portal | field-mobile | consumer-mobile | custom",
+    "integration": "SAP S/4HANA · SD/MM/FI | SAP CS / MM | Bağımsız / REST",
+    "renderMode": "sandbox",
+    "customHtmlOverlay": "<!DOCTYPE html><html lang='tr'>...</html>",
+    "theme": { "primary": "#...", "secondary": "#...", "accent": "#...", "background": "#...", "surface": "#...", "text": "#...", "mode": "light | dark", "borderRadius": "xl" },
+    "pages": [ ...mevcut pages dizisini koru... ],
+    "animationStyle": "smooth",
+    "featuresSummary": [ ... ]
+  }
 }
 
 KURALLAR:
 1. ASLA markdown fence veya JSON dışı metin ekleme.
-2. Mevcut sayfa, grafik, tablo ve KPI'ları kullanıcı sil demediği sürece koru.
-3. Renklerde yüksek kontrast sağla (açık mod: koyu yazı/açık yüzey, koyu mod: açık yazı/koyu yüzey).
-4. Tüm etiketler ve veriler kısa, doğal, gerçekçi Türkçe olsun. Gereksiz pazarlama/dolgu cümlesi yazma.
-5. Geçerli enumlar:
-   - theme.mode: "dark" | "light"
-   - theme.borderRadius: "md" | "lg" | "xl" | "2xl"
-   - animationStyle: "smooth" | "snappy" | "executive"
-   - chart.type: "area" | "bar" | "line" | "pie" | "composed"
-   - page.icon: "dashboard" | "chart" | "inventory" | "orders" | "customers" | "alerts" | "settings" | "map"
-   - kpi.icon: "trending" | "package" | "wallet" | "alert" | "users" | "truck" | "factory" | "check" | "clock" | "activity"
-   - kpi.trend: "up" | "down" | "neutral"
-   - alert.severity: "critical" | "warning" | "info" | "success"
-6. Her grafikte en az 5-6 gerçekçi veri noktası olsun.`;
+2. customHtmlOverlay içinde KESİNLİKLE harici CDN, Google Fonts, dış script, Tailwind CDN veya dış resim URL'i KULLANMA. Yalnızca system font stack, inline SVG ikonlar, saf CSS3 (:root değişkenleri, tabular-nums, responsive flex/grid) ve vanilla JS kullan.
+3. Mevcut customHtmlOverlay revize ediliyorsa tüm mevcut sekmeleri, sepet/modal/drawer/imza/QR etkileşimlerini ve verileri koru; yalnızca istenen değişikliği (tema, renk, yeni bölüm, yeni kampanya, oran, metin vb.) kusursuzca uygula.
+4. Tüm metinler doğal, kurumsal, gerçekçi Türkçe olsun; sahte dolgu cümlesi yazma.
+5. JS tarafında null-safe kod yaz; konsol hatası bırakma.`;
 
 export interface GenerateRevisionResult {
   assistantMessage: string;
@@ -95,6 +100,33 @@ export function validateAndMergeBlueprint(
       ? parsed.pages.filter((p): p is AppPageSpec => Boolean(p && p.id && p.title && p.navLabel))
       : fallback.pages;
 
+  const customHtmlOverlay =
+    typeof parsed.customHtmlOverlay === 'string' && parsed.customHtmlOverlay.trim().length > 40
+      ? parsed.customHtmlOverlay
+      : fallback.customHtmlOverlay;
+
+  const renderMode =
+    parsed.renderMode === 'sandbox' || parsed.renderMode === 'blueprint'
+      ? parsed.renderMode
+      : customHtmlOverlay
+        ? 'sandbox'
+        : fallback.renderMode ?? 'blueprint';
+
+  const recommendedView =
+    parsed.recommendedView === 'desktop' ||
+    parsed.recommendedView === 'mobile' ||
+    parsed.recommendedView === 'split'
+      ? parsed.recommendedView
+      : fallback.recommendedView;
+
+  const pocCategory =
+    parsed.pocCategory === 'sap-portal' ||
+    parsed.pocCategory === 'field-mobile' ||
+    parsed.pocCategory === 'consumer-mobile' ||
+    parsed.pocCategory === 'custom'
+      ? parsed.pocCategory
+      : fallback.pocCategory;
+
   return {
     appName:
       typeof parsed.appName === 'string' && parsed.appName.trim()
@@ -121,8 +153,14 @@ export function validateAndMergeBlueprint(
       borderRadius: validRadius,
     },
     pages: pages.length > 0 ? pages : fallback.pages,
-    customHtmlOverlay: parsed.customHtmlOverlay,
-    renderMode: parsed.renderMode === 'sandbox' ? 'sandbox' : 'blueprint',
+    customHtmlOverlay,
+    renderMode,
+    recommendedView,
+    pocCategory,
+    integration:
+      typeof parsed.integration === 'string' && parsed.integration.trim()
+        ? parsed.integration
+        : fallback.integration,
     animationStyle: validAnim,
     featuresSummary:
       Array.isArray(parsed.featuresSummary) && parsed.featuresSummary.length > 0
@@ -142,6 +180,32 @@ function normalizeTr(text: string): string {
     .replace(/ç/g, 'c');
 }
 
+function injectHtmlOverrideStyle(html: string, cssRule: string): string {
+  const marker = '/* pf-override */';
+  const styleBlock = `<style data-pf-override="1">${marker}${cssRule}</style>`;
+  if (html.includes('</head>')) {
+    return html.replace('</head>', `${styleBlock}</head>`);
+  }
+  return `${styleBlock}${html}`;
+}
+
+function injectTopBanner(html: string, message: string, bg: string, fg: string): string {
+  const banner = `<div data-pf-banner="1" style="position:sticky;top:0;z-index:9999;background:${bg};color:${fg};padding:8px 14px;font-size:12px;font-weight:600;display:flex;align-items:center;justify-content:space-between;gap:8px;font-family:system-ui,-apple-system,sans-serif;box-shadow:0 1px 0 rgba(0,0,0,0.08)"><span>${message}</span><button onclick="this.parentElement.remove()" style="background:transparent;border:0;color:${fg};opacity:.8;cursor:pointer;font-size:14px;line-height:1">×</button></div>`;
+  if (/<body[^>]*>/i.test(html)) {
+    return html.replace(/<body([^>]*)>/i, `<body$1>${banner}`);
+  }
+  return `${banner}${html}`;
+}
+
+function replaceCssVar(html: string, varNames: string[], value: string): string {
+  let out = html;
+  for (const name of varNames) {
+    const re = new RegExp(`(--${name}\\s*:\\s*)([^;}\\n]+)`, 'g');
+    out = out.replace(re, `$1${value}`);
+  }
+  return out;
+}
+
 function applyThemePreset(theme: ThemeTokens, colors: Partial<ThemeTokens>): ThemeTokens {
   return { ...theme, ...colors };
 }
@@ -149,7 +213,7 @@ function applyThemePreset(theme: ThemeTokens, colors: Partial<ThemeTokens>): The
 function runSmartDemoSimulation(
   prompt: string,
   currentBlueprint: AppBlueprint,
-  presets: PresetCatalogEntry[],
+  _presets: PresetCatalogEntry[],
   isVoice: boolean
 ): GenerateRevisionResult {
   const next = deepClone(currentBlueprint);
@@ -158,53 +222,43 @@ function runSmartDemoSimulation(
   const changes: string[] = [];
   const tags: string[] = [];
   let label = 'Revizyon';
+  let html = next.customHtmlOverlay;
 
-  if (q.includes('duzelt') && q.includes('hata')) {
-    next.renderMode = 'blueprint';
-    next.customHtmlOverlay = undefined;
-    changes.push('Önizleme hatası giderildi.');
-    tags.push('Onarım');
-    label = 'Onarım';
-  }
-
-  if ((q.includes('klinik') || q.includes('saglik') || q.includes('hastane')) && !q.includes('ekle')) {
-    const clinic = presets.find(
-      (p) =>
-        normalizeTr(p.sector + ' ' + p.title + ' ' + p.id).includes('klinik') ||
-        normalizeTr(p.id).includes('mednova')
-    );
-    if (clinic) {
-      const switched = deepClone(clinic.blueprint);
-      return {
-        assistantMessage: `${switched.clientName} şablonuna geçildi.`,
-        transcript: isVoice ? raw : '',
-        versionLabel: 'Sağlık Şablonu',
-        changeTags: ['Sağlık'],
-        blueprint: switched,
-        usedDemoEngine: true,
-      };
-    }
-  }
-  if ((q.includes('lojistik') || q.includes('filo') || q.includes('kargo')) && !q.includes('ekle')) {
-    const logistics = presets.find(
-      (p) =>
-        normalizeTr(p.sector + ' ' + p.title + ' ' + p.id).includes('lojistik') ||
-        normalizeTr(p.id).includes('velo')
-    );
-    if (logistics) {
-      const switched = deepClone(logistics.blueprint);
-      return {
-        assistantMessage: `${switched.clientName} şablonuna geçildi.`,
-        transcript: isVoice ? raw : '',
-        versionLabel: 'Lojistik Şablonu',
-        changeTags: ['Lojistik'],
-        blueprint: switched,
-        usedDemoEngine: true,
-      };
-    }
-  }
-
+  // Dark / Light mode (mutates both theme tokens and sandbox HTML :root vars)
   if (
+    q.includes('koyu mod') ||
+    q.includes('koyu tema') ||
+    q.includes('koyu espresso') ||
+    q.includes('karanlik') ||
+    q.includes('dark mode')
+  ) {
+    const isCoffee = q.includes('espresso') || next.pocCategory === 'consumer-mobile';
+    const bg = isCoffee ? '#140f0d' : '#09090b';
+    const surface = isCoffee ? '#1f1714' : '#141417';
+    const fg = '#fafafa';
+    const muted = '#a1a1aa';
+    const border = 'rgba(255,255,255,0.1)';
+    next.theme = applyThemePreset(next.theme, {
+      mode: 'dark',
+      background: bg,
+      surface,
+      text: fg,
+    });
+    if (html) {
+      html = replaceCssVar(html, ['bg', 'canvas', 'cream'], bg);
+      html = replaceCssVar(html, ['surface', 'card', 'card-bg'], surface);
+      html = replaceCssVar(html, ['text', 'ink', 'fg'], fg);
+      html = replaceCssVar(html, ['muted', 'subtle'], muted);
+      html = replaceCssVar(html, ['border', 'line'], border);
+      html = injectHtmlOverrideStyle(
+        html,
+        `html,body{background:${bg}!important;color:${fg}!important;}header,nav,.card,.panel,.sheet,.modal-card{background-color:${surface}!important;color:${fg}!important;border-color:${border}!important;}`
+      );
+    }
+    changes.push(isCoffee ? 'Koyu espresso temaya geçildi.' : 'Koyu tema uygulandı.');
+    tags.push('Koyu Tema');
+    label = isCoffee ? 'Koyu Espresso' : 'Koyu Tema';
+  } else if (
     q.includes('acik mod') ||
     q.includes('aydinlik') ||
     q.includes('beyaz tema') ||
@@ -217,356 +271,161 @@ function runSmartDemoSimulation(
       surface: '#ffffff',
       text: '#09090b',
     });
+    if (html) {
+      html = replaceCssVar(html, ['bg', 'canvas'], '#f8fafc');
+      html = replaceCssVar(html, ['surface', 'card', 'card-bg'], '#ffffff');
+      html = replaceCssVar(html, ['text', 'ink', 'fg'], '#09090b');
+      html = replaceCssVar(html, ['muted', 'subtle'], '#64748b');
+      html = replaceCssVar(html, ['border', 'line'], '#e2e8f0');
+      html = injectHtmlOverrideStyle(
+        html,
+        `html,body{background:#f8fafc!important;color:#09090b!important;}`
+      );
+    }
     changes.push('Açık moda geçildi.');
     tags.push('Açık Mod');
     label = 'Açık Mod';
-  } else if (
-    q.includes('koyu mod') ||
-    q.includes('koyu tema') ||
-    q.includes('karanlik') ||
-    q.includes('dark mode') ||
-    q.includes('gece modu')
-  ) {
-    next.theme = applyThemePreset(next.theme, {
-      mode: 'dark',
-      background: '#09090b',
-      surface: '#111113',
-      text: '#fafafa',
-    });
-    changes.push('Koyu moda geçildi.');
-    tags.push('Koyu Mod');
-    label = 'Koyu Mod';
   }
 
-  if (q.includes('lacivert') || q.includes('kurumsal mavi') || q.includes('navy')) {
-    const isLight = next.theme.mode === 'light';
-    next.theme = applyThemePreset(next.theme, {
-      primary: '#2563eb',
-      secondary: '#0284c7',
-      accent: '#38bdf8',
-      background: isLight ? '#f8fafc' : '#080e1d',
-      surface: isLight ? '#ffffff' : '#0f172a',
-    });
-    changes.push('Lacivert tema uygulandı.');
-    tags.push('Lacivert');
-    label = 'Lacivert Tema';
-  } else if (q.includes('zumrut') || q.includes('yesil') || q.includes('emerald')) {
-    next.theme = applyThemePreset(next.theme, {
-      primary: '#10b981',
-      secondary: '#0d9488',
-      accent: '#34d399',
-    });
-    changes.push('Zümrüt tema uygulandı.');
-    tags.push('Zümrüt');
-    label = 'Zümrüt Tema';
-  } else if (q.includes('turuncu') || q.includes('enerji') || q.includes('amber')) {
-    next.theme = applyThemePreset(next.theme, {
-      primary: '#f97316',
-      secondary: '#f59e0b',
-      accent: '#fb923c',
-    });
-    changes.push('Turuncu tema uygulandı.');
-    tags.push('Turuncu');
-    label = 'Turuncu Tema';
-  } else if (q.includes('kirmizi') || q.includes('bordo') || q.includes('crimson')) {
-    next.theme = applyThemePreset(next.theme, {
-      primary: '#e11d48',
-      secondary: '#f43f5e',
-      accent: '#fb7185',
-    });
-    changes.push('Bordo tema uygulandı.');
-    tags.push('Bordo');
-    label = 'Bordo Tema';
-  } else if (q.includes('mor') || q.includes('indigo') || q.includes('violet')) {
-    next.theme = applyThemePreset(next.theme, {
-      primary: '#7c3aed',
-      secondary: '#6366f1',
-      accent: '#a78bfa',
-    });
-    changes.push('Mor tema uygulandı.');
-    tags.push('Mor');
-    label = 'Mor Tema';
-  } else if (q.includes('altin') || q.includes('gold') || q.includes('luks')) {
-    next.theme = applyThemePreset(next.theme, {
-      primary: '#d97706',
-      secondary: '#eab308',
-      accent: '#facc15',
-    });
-    changes.push('Altın vurgu uygulandı.');
-    tags.push('Altın');
-    label = 'Altın Tema';
+  // Corporate Color Swaps
+  let chosenAccent: { hex: string; name: string; label: string } | null = null;
+  if (q.includes('azercell') || q.includes('mor') || q.includes('purple') || q.includes('violet')) {
+    chosenAccent = { hex: '#6b21a8', name: 'Azercell mor', label: 'Mor Tema' };
+  } else if (q.includes('lacivert') || q.includes('mavi') || q.includes('navy') || q.includes('sap')) {
+    chosenAccent = { hex: '#1d4ed8', name: 'Lacivert', label: 'Lacivert Tema' };
+  } else if (q.includes('yesil') || q.includes('zumrut') || q.includes('emerald')) {
+    chosenAccent = { hex: '#059669', name: 'Zümrüt yeşil', label: 'Zümrüt Tema' };
+  } else if (q.includes('kirmizi') || q.includes('bosch') || q.includes('bordo')) {
+    chosenAccent = { hex: '#e20015', name: 'Kırmızı', label: 'Kırmızı Tema' };
+  } else if (q.includes('turuncu') || q.includes('karamel') || q.includes('amber')) {
+    chosenAccent = { hex: '#c88a4b', name: 'Karamel', label: 'Karamel Tema' };
   }
 
-  if (tags.length > 0 && next.pages.length > 0) {
-    next.pages.forEach((page) => {
-      page.charts?.forEach((chart) => {
-        chart.series = chart.series.map((s, idx) => ({
-          ...s,
-          color: idx === 0 ? next.theme.primary : idx === 1 ? next.theme.secondary : next.theme.accent,
-        }));
-      });
+  if (chosenAccent) {
+    next.theme = applyThemePreset(next.theme, {
+      primary: chosenAccent.hex,
+      accent: chosenAccent.hex,
     });
-  }
-
-  let newChartType: ChartSpec['type'] | null = null;
-  if (q.includes('sutun') || q.includes('bar')) newChartType = 'bar';
-  else if (q.includes('cizgi') || q.includes('line')) newChartType = 'line';
-  else if (q.includes('alan') || q.includes('area')) newChartType = 'area';
-  else if (q.includes('pasta') || q.includes('pie') || q.includes('donut')) newChartType = 'pie';
-
-  if (newChartType && !(newChartType === 'pie' && q.includes('ekle'))) {
-    const labelMap: Record<ChartSpec['type'], string> = {
-      bar: 'Sütun grafik',
-      line: 'Çizgi grafik',
-      area: 'Alan grafik',
-      pie: 'Pasta grafik',
-      composed: 'Karma grafik',
-    };
-    next.pages.forEach((page) => {
-      page.charts?.forEach((chart, idx) => {
-        if (newChartType === 'pie' && idx > 0) {
-          chart.type = 'pie';
-        } else if (newChartType !== 'pie') {
-          chart.type = newChartType!;
-        }
-      });
-    });
-    if (newChartType === 'pie' && next.pages[0]?.charts?.[0]) {
-      next.pages[0].charts[0].type = 'pie';
-    }
-    changes.push(`Grafikler ${labelMap[newChartType].toLocaleLowerCase('tr-TR')} yapıldı.`);
-    tags.push(labelMap[newChartType]);
-    if (label === 'Revizyon') label = labelMap[newChartType];
-  }
-
-  if (q.includes('pasta') && q.includes('ekle')) {
-    const targetPage = next.pages[0];
-    if (targetPage) {
-      targetPage.charts = targetPage.charts ?? [];
-      if (!targetPage.charts.some((c) => c.id === 'pie-dagilim-demo')) {
-        targetPage.charts.push({
-          id: 'pie-dagilim-demo',
-          title: 'Bölgesel Dağılım',
-          subtitle: 'Son çeyrek',
-          type: 'pie',
-          xKey: 'region',
-          series: [{ key: 'value', label: 'Pay (%)', color: next.theme.primary }],
-          data: [
-            { region: 'Marmara', value: 42 },
-            { region: 'İç Anadolu', value: 24 },
-            { region: 'Ege', value: 18 },
-            { region: 'Akdeniz', value: 16 },
-          ],
-          colSpan: 1,
-        });
+    if (html) {
+      html = replaceCssVar(html, ['primary', 'accent', 'brand', 'sap-blue', 'red'], chosenAccent.hex);
+      html = injectHtmlOverrideStyle(
+        html,
+        `:root{--primary:${chosenAccent.hex}!important;--accent:${chosenAccent.hex}!important;--brand:${chosenAccent.hex}!important;--sap-blue:${chosenAccent.hex}!important;--red:${chosenAccent.hex}!important;}`
+      );
+      if (q.includes('azercell')) {
+        html = html.replace(/Bosch Servis|Bosch \/ BSH/g, 'Azercell Saha');
+        next.clientName = 'Azercell';
       }
-      changes.push('Pasta grafik eklendi.');
-      tags.push('Pasta Grafik');
-      label = 'Pasta Grafik';
+    }
+    changes.push(`${chosenAccent.name} vurgu rengi uygulandı.`);
+    tags.push(chosenAccent.label);
+    label = chosenAccent.label;
+  }
+
+  // Discount mutation for SAP portal
+  const discountMatch = raw.match(/%\s*(\d{1,2})/);
+  if ((q.includes('iskonto') || q.includes('indirim')) && discountMatch?.[1]) {
+    const pct = discountMatch[1];
+    if (html) {
+      html = html
+        .replace(/%\s*12(\s*bayi|\s*iskonto)?/gi, `%${pct}$1`)
+        .replace(/0\.12(\s*\*\s*sub)/g, `${(Number(pct) / 100).toFixed(2)}$1`);
+      html = injectTopBanner(html, `Bayi İskonto Oranı Güncellendi: %${pct}`, next.theme.primary || '#0070f2', '#ffffff');
+    }
+    changes.push(`Bayi iskontosu %${pct} yapıldı.`);
+    tags.push(`%${pct} İskonto`);
+    label = `%${pct} İskonto`;
+  }
+
+  // Domain-specific banner / feature injections
+  if (q.includes('bloke') && (q.includes('uyari') || q.includes('onay') || q.includes('ekle'))) {
+    if (html) {
+      html = injectTopBanner(
+        html,
+        'SAP FI Bloke Onayı: SO-4500089390 · ₺485.000 limit aşımı bekliyor',
+        '#b91c1c',
+        '#ffffff'
+      );
+    }
+    changes.push('Bloke onay uyarısı eklendi.');
+    tags.push('Bloke Uyarı');
+    label = 'Bloke Onayı';
+  }
+
+  if (q.includes('fotograf') || q.includes('kanit') || q.includes('foto')) {
+    if (html) {
+      html = injectTopBanner(
+        html,
+        '📷 Fotoğraf Kanıtı Modülü Aktif — Servis öncesi/sonrası 2 kare zorunlu',
+        next.theme.primary || '#111827',
+        '#ffffff'
+      );
+    }
+    changes.push('Fotoğraf kanıtı adımı eklendi.');
+    tags.push('Fotoğraf');
+    label = 'Fotoğraf Kanıtı';
+  }
+
+  if (q.includes('kampanya') || q.includes('yaz')) {
+    if (html) {
+      html = injectTopBanner(
+        html,
+        '☀ Yaz Kampanyası: Tüm Cold Brew & Chiller ürünlerinde 2. ürün %50',
+        '#92400e',
+        '#fffbeb'
+      );
+    }
+    changes.push('Yaz kampanyası bandı eklendi.');
+    tags.push('Kampanya');
+    label = 'Yaz Kampanyası';
+  }
+
+  if (q.includes('yeni urun') || q.includes('urun ekle')) {
+    if (html) {
+      html = injectTopBanner(
+        html,
+        '✦ Yeni Sezon: Buzlu Karamel Matcha (₺165) menüye eklendi',
+        '#065f46',
+        '#ecfdf5'
+      );
+    }
+    changes.push('Yeni sezon ürünü eklendi.');
+    tags.push('Yeni Ürün');
+    label = 'Yeni Ürün';
+  }
+
+  // Fallback for blueprint-mode charts if present
+  if (!html) {
+    let newChartType: ChartSpec['type'] | null = null;
+    if (q.includes('sutun') || q.includes('bar')) newChartType = 'bar';
+    else if (q.includes('cizgi') || q.includes('line')) newChartType = 'line';
+    else if (q.includes('alan') || q.includes('area')) newChartType = 'area';
+    if (newChartType) {
+      next.pages.forEach((p) => p.charts?.forEach((c) => (c.type = newChartType!)));
+      changes.push('Grafik tipi güncellendi.');
+      label = 'Grafik Tipi';
     }
   }
 
-  if (q.includes('vade') || q.includes('odeme') || q.includes('cek') || q.includes('senet') || q.includes('tahsilat')) {
-    const hasPage = next.pages.some((p) => p.id === 'vade-takibi' || p.id === 'receivables');
-    if (!hasPage) {
-      const vadePage: AppPageSpec = {
-        id: 'vade-takibi',
-        title: 'Vade & Tahsilat',
-        navLabel: 'Vade',
-        icon: 'alerts',
-        kpis: [
-          {
-            id: 'kpi-vade-yaklasan',
-            label: 'Bu Hafta Vade',
-            value: '₺1,84M',
-            delta: '7 evrak',
-            trend: 'neutral',
-            icon: 'clock',
-            sparkline: [90, 110, 140, 130, 165, 184],
-          },
-          {
-            id: 'kpi-geciken',
-            label: 'Geciken Alacak',
-            value: '₺420K',
-            delta: '-18%',
-            trend: 'down',
-            icon: 'alert',
-            sparkline: [68, 62, 55, 49, 44, 42],
-          },
-          {
-            id: 'kpi-tahsil-orani',
-            label: 'Tahsilat Oranı',
-            value: '%93,4',
-            delta: '+4,2%',
-            trend: 'up',
-            icon: 'check',
-            sparkline: [84, 86, 88, 90, 91, 93],
-          },
-          {
-            id: 'kpi-acik-risk',
-            label: 'Açık Hesap',
-            value: '₺4,92M',
-            delta: 'Limit içi',
-            trend: 'up',
-            icon: 'wallet',
-            sparkline: [42, 45, 44, 47, 48, 49],
-          },
-        ],
-        charts: [
-          {
-            id: 'chart-vade-takvim',
-            title: 'Haftalık Tahsilat (Bin ₺)',
-            type: 'bar',
-            xKey: 'hafta',
-            series: [
-              { key: 'planlanan', label: 'Planlanan', color: next.theme.primary },
-              { key: 'tahsil', label: 'Tahsil', color: next.theme.secondary },
-            ],
-            data: [
-              { hafta: '1. Hf', planlanan: 1450, tahsil: 1380 },
-              { hafta: '2. Hf', planlanan: 1840, tahsil: 1620 },
-              { hafta: '3. Hf', planlanan: 1290, tahsil: 1180 },
-              { hafta: '4. Hf', planlanan: 2100, tahsil: 1590 },
-              { hafta: '5. Hf', planlanan: 1680, tahsil: 940 },
-            ],
-            colSpan: 2,
-          },
-        ],
-        table: {
-          id: 'tbl-vadeler',
-          title: 'Vade Listesi',
-          searchable: true,
-          columns: [
-            { key: 'musteri', label: 'Cari' },
-            { key: 'belge', label: 'Belge' },
-            { key: 'vade', label: 'Vade', align: 'center' },
-            { key: 'tutar', label: 'Tutar', align: 'right' },
-            { key: 'durum', label: 'Durum', align: 'center', isBadge: true },
-          ],
-          rows: [
-            { musteri: 'Yıldız Altyapı', belge: 'Çek #4412', vade: '28 Ara', tutar: '₺640.000', durum: 'Beklemede' },
-            { musteri: 'Ege Sulama A.Ş.', belge: 'Açık Hesap', vade: '20 Ara', tutar: '₺245.500', durum: 'Gecikti' },
-            { musteri: 'Marmara İnşaat', belge: 'DBS', vade: '02 Oca', tutar: '₺510.000', durum: 'Planlandı' },
-            { musteri: 'Başkent Müh.', belge: 'Senet #098', vade: '18 Ara', tutar: '₺175.000', durum: 'Gecikti' },
-          ],
-        },
-      };
-      next.pages.push(vadePage);
-    }
-    changes.push('Vade takibi sayfası hazır.');
-    tags.push('Vade');
-    label = 'Vade Takibi';
-  }
-
-  if ((q.includes('musteri') || q.includes('siparis') || q.includes('bayi')) && q.includes('ekle')) {
-    const newId = q.includes('siparis') ? 'siparis-yonetimi' : 'musteri-portfoy';
-    if (!next.pages.some((p) => p.id === newId)) {
-      const isOrder = newId === 'siparis-yonetimi';
-      next.pages.push({
-        id: newId,
-        title: isOrder ? 'Siparişler' : 'Müşteriler',
-        navLabel: isOrder ? 'Sipariş' : 'Müşteri',
-        icon: isOrder ? 'orders' : 'customers',
-        kpis: [
-          {
-            id: `kpi-${newId}-1`,
-            label: isOrder ? 'Aktif Sipariş' : 'Aktif Müşteri',
-            value: isOrder ? '128' : '342',
-            delta: '+14%',
-            trend: 'up',
-            icon: isOrder ? 'package' : 'users',
-            sparkline: [90, 96, 102, 114, 121, 128],
-          },
-          {
-            id: `kpi-${newId}-2`,
-            label: isOrder ? 'Sevkiyat' : 'VIP Bayi',
-            value: isOrder ? '34' : '48',
-            delta: 'Aktif',
-            trend: 'up',
-            icon: isOrder ? 'truck' : 'trending',
-            sparkline: [22, 26, 25, 30, 31, 34],
-          },
-        ],
-        table: {
-          id: `tbl-${newId}`,
-          title: isOrder ? 'Son Siparişler' : 'Bayi Portföyü',
-          searchable: true,
-          columns: [
-            { key: 'ad', label: isOrder ? 'Sipariş No' : 'Firma' },
-            { key: 'bolge', label: 'Bölge' },
-            { key: 'tutar', label: 'Tutar', align: 'right' },
-            { key: 'durum', label: 'Durum', align: 'center', isBadge: true },
-          ],
-          rows: [
-            { ad: isOrder ? 'SIP-8841' : 'Özdemir Yapı', bolge: 'İstanbul', tutar: '₺480K', durum: 'Onaylandı' },
-            { ad: isOrder ? 'SIP-8842' : 'Kuzey Altyapı', bolge: 'Ankara', tutar: '₺315K', durum: 'Hazırlanıyor' },
-            { ad: isOrder ? 'SIP-8843' : 'Akdeniz Teknik', bolge: 'Antalya', tutar: '₺725K', durum: 'Sevk Edildi' },
-          ],
-        },
-      });
-    }
-    changes.push(q.includes('siparis') ? 'Sipariş sayfası eklendi.' : 'Müşteri sayfası eklendi.');
-    label = q.includes('siparis') ? 'Sipariş Modülü' : 'Müşteri Modülü';
-  }
-
-  if (q.includes('hizli animasyon') || q.includes('snappy') || q.includes('dinamik')) {
-    next.animationStyle = 'snappy';
-    changes.push('Hızlı animasyon açıldı.');
-    label = 'Snappy Mod';
-  } else if (q.includes('yumusak') || q.includes('smooth')) {
-    next.animationStyle = 'smooth';
-    changes.push('Akıcı animasyon açıldı.');
-  } else if (q.includes('kurumsal animasyon') || q.includes('executive')) {
-    next.animationStyle = 'executive';
-    changes.push('Executive animasyon açıldı.');
-  }
-
-  if (q.includes('keskin kose') || q.includes('daha duz')) {
-    next.theme.borderRadius = 'md';
-    changes.push('Keskin köşe uygulandı.');
-  } else if (q.includes('yuvarlak') || q.includes('oval')) {
-    next.theme.borderRadius = '2xl';
-    changes.push('Oval köşe uygulandı.');
-  }
-
-  const titleMatch = raw.match(
-    /(?:başlığı|basligi|uygulama adını|uygulama adini|adını|adini)\s+["'“]?([^"'”]+?)["'”]?\s+(?:yap|olsun|olarak güncelle)/i
-  );
-  if (titleMatch?.[1]) {
-    const newTitle = titleMatch[1].trim();
-    if (q.includes('musteri')) {
-      next.clientName = newTitle;
-      changes.push(`Müşteri adı "${newTitle}" yapıldı.`);
-    } else {
-      next.appName = newTitle;
-      changes.push(`Başlık "${newTitle}" yapıldı.`);
-    }
-    label = 'Başlık';
-  }
-
-  if (q.includes('kpi') && q.includes('ekle') && next.pages[0]) {
-    next.pages[0].kpis = next.pages[0].kpis ?? [];
-    const kpiCount = next.pages[0].kpis.length;
-    const newKpi: KpiMetric = {
-      id: `kpi-custom-${kpiCount + 1}`,
-      label: 'Yıllık Tasarruf',
-      value: '₺2,15M',
-      delta: '+22%',
-      trend: 'up',
-      icon: 'trending',
-      sparkline: [32, 41, 48, 56, 68, 79],
-    };
-    next.pages[0].kpis.push(newKpi);
-    changes.push('KPI kartı eklendi.');
-    label = 'Yeni KPI';
+  if (html) {
+    next.customHtmlOverlay = html;
+    next.renderMode = 'sandbox';
   }
 
   if (changes.length === 0) {
-    const shortSnippet = raw.length > 36 ? `${raw.slice(0, 36)}…` : raw;
-    next.tagline = shortSnippet;
-    changes.push('Demo notu işlendi; serbest AI için Gemini bağlayın.');
-    tags.push('Demo');
-    label = 'Not';
+    if (html) {
+      const note = raw.length > 52 ? `${raw.slice(0, 52)}…` : raw;
+      next.customHtmlOverlay = injectTopBanner(
+        html,
+        `Demo Revizyon: ${note}`,
+        next.theme.primary || '#18181b',
+        '#ffffff'
+      );
+      changes.push('Demo notu işlendi; serbest üretim için Gemini bağlayın.');
+      label = 'Not';
+    } else {
+      changes.push('Demo modda; sınırsız revizyon için Gemini bağlayın.');
+    }
   }
 
   return {
@@ -606,15 +465,15 @@ export async function generateBlueprintRevision(params: {
   const canUseGemini = Boolean(apiKey.trim() || hasServerKey);
 
   if (!canUseGemini) {
-    await new Promise((r) => setTimeout(r, 420));
+    await new Promise((r) => setTimeout(r, 380));
     const effectivePrompt =
-      prompt.trim() || (isVoice ? 'Lacivert tema yap ve vade takibi ekle' : 'Genel görünümü iyileştir');
+      prompt.trim() || (isVoice ? 'Koyu tema yap' : 'Görünümü iyileştir');
     return runSmartDemoSimulation(effectivePrompt, currentBlueprint, presets, isVoice);
   }
 
   const mappedHistory = history
     .filter((m) => m.role === 'user' || m.role === 'assistant')
-    .slice(-10)
+    .slice(-8)
     .map((m) => ({
       role: m.role === 'user' ? ('user' as const) : ('model' as const),
       text: m.transcript || m.content,

@@ -136,6 +136,9 @@ export interface AppBlueprint {
   pages: AppPageSpec[];
   customHtmlOverlay?: string;
   renderMode?: 'blueprint' | 'sandbox';
+  recommendedView?: ViewMode;
+  pocCategory?: 'sap-portal' | 'field-mobile' | 'consumer-mobile' | 'custom';
+  integration?: string;
   animationStyle: 'smooth' | 'snappy' | 'executive';
   featuresSummary: string[];
 }

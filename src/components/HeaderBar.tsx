@@ -1,22 +1,29 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  AlertCircle,
   Check,
   ChevronDown,
+  Loader2,
   Maximize2,
   Minimize2,
+  Monitor,
   PanelLeft,
   PanelLeftClose,
+  Plus,
   Settings,
-  Loader2,
+  Smartphone,
   X,
-  AlertCircle,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
-import type { RevisionVersion, ViewMode } from '../types/studio';
+import type { ProjectSession, RevisionVersion, ViewMode } from '../types/studio';
 import { DEFAULT_GEMINI_MODEL, invokeCheckGeminiConnection } from '../services/tauriBridge';
 
 interface HeaderBarProps {
   clientName: string;
+  projects: ProjectSession[];
+  activeProjectId: string;
+  onSelectProject: (projectId: string) => void;
+  onOpenNewPoc: () => void;
   versions: RevisionVersion[];
   activeVersion: RevisionVersion;
   onSelectVersion: (versionId: string) => void;
@@ -53,6 +60,10 @@ const MODELS = [
 
 export function HeaderBar({
   clientName,
+  projects,
+  activeProjectId,
+  onSelectProject,
+  onOpenNewPoc,
   versions,
   activeVersion,
   onSelectVersion,
@@ -72,6 +83,7 @@ export function HeaderBar({
   onOpenExport,
   isGenerating,
 }: HeaderBarProps) {
+  const [pocMenuOpen, setPocMenuOpen] = useState(false);
   const [versionMenuOpen, setVersionMenuOpen] = useState(false);
   const [geminiPopoverOpen, setGeminiPopoverOpen] = useState(false);
   const [keyDraft, setKeyDraft] = useState(geminiApiKey);
@@ -79,6 +91,7 @@ export function HeaderBar({
   const [testing, setTesting] = useState(false);
   const [testState, setTestState] = useState<{ ok: boolean; text: string } | null>(null);
 
+  const pocRef = useRef<HTMLDivElement | null>(null);
   const versionRef = useRef<HTMLDivElement | null>(null);
   const geminiRef = useRef<HTMLDivElement | null>(null);
 
@@ -93,6 +106,9 @@ export function HeaderBar({
   useEffect(() => {
     const onPointerDown = (e: MouseEvent) => {
       const target = e.target as Node;
+      if (pocRef.current && !pocRef.current.contains(target)) {
+        setPocMenuOpen(false);
+      }
       if (versionRef.current && !versionRef.current.contains(target)) {
         setVersionMenuOpen(false);
       }
@@ -102,6 +118,7 @@ export function HeaderBar({
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        setPocMenuOpen(false);
         setVersionMenuOpen(false);
         setGeminiPopoverOpen(false);
       }
@@ -138,7 +155,7 @@ export function HeaderBar({
 
   return (
     <header className="relative z-40 h-12 shrink-0 px-3 flex items-center justify-between gap-2 bg-[#09090b] border-b border-white/[0.08]">
-      {/* Left: Toggle + Mark + Brand / Client + Version Dropdown */}
+      {/* Left: Toggle + Mark + Brand / POC Switcher + Version Dropdown */}
       <div className="flex items-center gap-2 min-w-0">
         <button
           type="button"
@@ -153,8 +170,7 @@ export function HeaderBar({
           )}
         </button>
 
-        <div className="flex items-center gap-2 min-w-0">
-          {/* Minimal geometric mark */}
+        <div className="flex items-center gap-1.5 min-w-0">
           <div className="h-5 w-5 shrink-0 rounded-[5px] bg-zinc-100 flex items-center justify-center">
             <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true">
               <path d="M2 2.5h5.5a2.25 2.25 0 0 1 0 4.5H4.5V10H2V2.5Z" fill="#09090b" />
@@ -164,13 +180,88 @@ export function HeaderBar({
             PitchForge
           </span>
           <span className="hidden sm:inline text-zinc-700 text-xs select-none">/</span>
-          <span className="text-[13px] font-medium text-zinc-300 truncate max-w-[160px] md:max-w-[220px]">
-            {clientName}
-          </span>
+
+          {/* Clickable POC Switcher Dropdown */}
+          <div ref={pocRef} className="relative min-w-0">
+            <button
+              type="button"
+              onClick={() => setPocMenuOpen((o) => !o)}
+              className="h-7 px-2 -ml-1 rounded-md hover:bg-white/[0.06] text-[13px] font-medium text-zinc-200 flex items-center gap-1 transition cursor-pointer min-w-0 max-w-[230px]"
+              title="POC değiştir veya yeni oluştur"
+            >
+              <span className="truncate">{clientName}</span>
+              <ChevronDown className="w-3 h-3 text-zinc-500 shrink-0" />
+            </button>
+
+            <AnimatePresence>
+              {pocMenuOpen && (
+                <motion.div
+                  initial={{ opacity: 0, y: 4, scale: 0.98 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 4, scale: 0.98 }}
+                  transition={{ duration: 0.14 }}
+                  className="absolute left-0 top-full mt-1.5 w-72 rounded-xl bg-[#141417] border border-white/[0.1] shadow-2xl shadow-black/80 py-1.5 z-50"
+                >
+                  <div className="px-3 py-1 text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+                    POC Demoları
+                  </div>
+                  <div className="max-h-64 overflow-y-auto px-1">
+                    {projects.map((proj) => {
+                      const active = proj.id === activeProjectId;
+                      const latestBp =
+                        proj.versions.find((v) => v.id === proj.activeVersionId)?.blueprint ??
+                        proj.versions[proj.versions.length - 1]?.blueprint;
+                      const isMob = latestBp?.recommendedView === 'mobile';
+                      const Icon = isMob ? Smartphone : Monitor;
+                      return (
+                        <button
+                          key={proj.id}
+                          type="button"
+                          onClick={() => {
+                            onSelectProject(proj.id);
+                            setPocMenuOpen(false);
+                          }}
+                          className={`w-full px-2.5 py-2 rounded-lg text-left flex items-center justify-between gap-2 transition cursor-pointer ${
+                            active
+                              ? 'bg-white/[0.09] text-zinc-100'
+                              : 'text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-200'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <Icon className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                            <div className="min-w-0">
+                              <div className="text-xs font-medium truncate">{proj.clientName}</div>
+                              <div className="text-[10.5px] text-zinc-500 truncate">
+                                {latestBp?.integration || proj.sector}
+                              </div>
+                            </div>
+                          </div>
+                          {active && <Check className="w-3.5 h-3.5 text-zinc-100 shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="mt-1 pt-1 px-1 border-t border-white/[0.08]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPocMenuOpen(false);
+                        onOpenNewPoc();
+                      }}
+                      className="w-full px-2.5 py-2 rounded-lg text-left flex items-center gap-2 text-xs font-medium text-zinc-200 hover:bg-white/[0.08] transition cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Yeni POC</span>
+                    </button>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
         </div>
 
         {/* Version Dropdown */}
-        <div ref={versionRef} className="relative shrink-0 ml-1">
+        <div ref={versionRef} className="relative shrink-0">
           <button
             type="button"
             onClick={() => setVersionMenuOpen((v) => !v)}
@@ -258,7 +349,6 @@ export function HeaderBar({
 
       {/* Right: Gemini Inline Popover + Fullscreen + Settings + White CTA */}
       <div className="flex items-center gap-1.5 shrink-0">
-        {/* Gemini inline trigger */}
         <div ref={geminiRef} className="relative">
           <button
             type="button"
@@ -387,7 +477,6 @@ export function HeaderBar({
           </AnimatePresence>
         </div>
 
-        {/* Fullscreen */}
         <button
           type="button"
           onClick={onToggleFullscreen}
@@ -401,7 +490,6 @@ export function HeaderBar({
           )}
         </button>
 
-        {/* Settings (tiny dot only when Firebase connected) */}
         <button
           type="button"
           onClick={onOpenSettings}
@@ -414,7 +502,6 @@ export function HeaderBar({
           )}
         </button>
 
-        {/* Crisp white primary CTA */}
         <button
           type="button"
           onClick={onOpenExport}

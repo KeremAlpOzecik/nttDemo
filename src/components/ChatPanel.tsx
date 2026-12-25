@@ -8,13 +8,19 @@ interface ChatPanelProps {
   messages: ChatMessage[];
   versions: RevisionVersion[];
   activeVersionId: string;
+  pocCategory?: 'sap-portal' | 'field-mobile' | 'consumer-mobile' | 'custom';
   isGenerating: boolean;
   onSendText: (text: string) => void;
   onSendVoice: (audioBase64: string, mimeType: string, transcript: string, durationSec: number) => void;
   onSelectVersion: (versionId: string) => void;
 }
 
-const INITIAL_CHIPS = ['Lacivert tema', 'Sütun grafik', 'Açık mod'];
+const CHIPS_BY_CATEGORY: Record<string, string[]> = {
+  'sap-portal': ['Koyu tema', 'Bloke onay uyarısı', 'İskonto %15 yap'],
+  'field-mobile': ['Azercell mor tema', 'Koyu mod', 'Fotoğraf kanıtı ekle'],
+  'consumer-mobile': ['Yaz kampanyası', 'Koyu espresso', 'Yeni ürün ekle'],
+  custom: ['Koyu tema', 'Lacivert tema', 'Açık mod'],
+};
 
 function formatDuration(sec: number): string {
   const m = Math.floor(sec / 60);
@@ -26,11 +32,14 @@ export function ChatPanel({
   messages,
   versions,
   activeVersionId,
+  pocCategory,
   isGenerating,
   onSendText,
   onSendVoice,
   onSelectVersion,
 }: ChatPanelProps) {
+  const initialChips =
+    CHIPS_BY_CATEGORY[pocCategory ?? 'sap-portal'] ?? CHIPS_BY_CATEGORY.custom!;
   const [draft, setDraft] = useState('');
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -138,7 +147,7 @@ export function ChatPanel({
             exit={{ opacity: 0, y: 4 }}
             className="shrink-0 px-3.5 pb-2 flex flex-wrap gap-1.5"
           >
-            {INITIAL_CHIPS.map((chip) => (
+            {initialChips.map((chip) => (
               <button
                 key={chip}
                 type="button"

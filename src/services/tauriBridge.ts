@@ -327,6 +327,7 @@ export async function invokeGeminiGenerateBlueprint(
     ],
     generationConfig: {
       temperature: 0.45,
+      maxOutputTokens: 16384,
       responseMimeType: 'application/json',
     },
   };

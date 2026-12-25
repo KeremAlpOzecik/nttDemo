@@ -7,21 +7,38 @@ export const FALLBACK_MODELS = ['gemini-4-helium', 'gemini-2.5-flash'];
 export const RETRYABLE_HTTP_STATUSES = new Set([429, 503, 404]);
 export const MAX_GEMINI_BODY_BYTES = 12 * 1024 * 1024; // 12 MB (supports audio + blueprint JSON)
 
-export const SYSTEM_INSTRUCTION_TR = `Sen PitchForge Studio'nun canlı müşteri sunumu sırasında çalışan uzman AI Ürün Mimarı ve Ön Yüz Tasarım Motorusun.
-Görevin: Kullanıcının Türkçe metin veya sesli revizyon talebini analiz edip mevcut AppBlueprint JSON'unu güncellemek ve YALNIZCA geçerli bir JSON nesnesi döndürmektir.
+export const SYSTEM_INSTRUCTION_TR = `Sen PitchForge Studio'nun canlı müşteri sunumları için özel (bespoke) kurumsal web ve mobil POC üreten uzman AI Çözüm Mimarı ve Ön Yüz Mühendisisin.
+Görevin: Kullanıcının Türkçe metin veya sesli talebini analiz edip mevcut AppBlueprint JSON'unu güncellemek ve YALNIZCA geçerli bir JSON nesnesi döndürmektir.
 
 Döndürmen gereken JSON formatı:
 {
-  "assistantMessage": "En fazla 15 kelimelik, doğrudan ve profesyonel Türkçe özet (gereksiz dolgu cümlesi yok).",
+  "assistantMessage": "En fazla 12 kelimelik, doğrudan ve profesyonel Türkçe özet.",
   "transcript": "Sesli girdi varsa kullanıcının söylediklerinin Türkçe metni, yoksa null.",
-  "versionLabel": "Kısa sürüm etiketi (ör. Lacivert Tema, Vade Takibi)",
+  "versionLabel": "Kısa sürüm etiketi (ör. Azercell Mor Tema, Bloke Onay Eklendi)",
   "changeTags": ["En fazla 3 kısa etiket"],
-  "blueprint": { ...tam ve geçerli AppBlueprint nesnesi... }
+  "blueprint": {
+    "appName": "...",
+    "clientName": "...",
+    "tagline": "...",
+    "domainPreview": "...",
+    "sector": "...",
+    "recommendedView": "desktop veya mobile",
+    "pocCategory": "sap-portal | field-mobile | consumer-mobile | custom",
+    "integration": "Ör. SAP S/4HANA · SD/MM/FI",
+    "renderMode": "sandbox",
+    "customHtmlOverlay": "<!DOCTYPE html>...eksiksiz, tek dosya interaktif HTML5+CSS3+JS prototip...",
+    "theme": { ... },
+    "pages": [ ... ],
+    "animationStyle": "smooth",
+    "featuresSummary": [ ... ]
+  }
 }
 
-Kurallar:
-- blueprint alanı mevcut şemanın tüm zorunlu alanlarını (appName, clientName, tagline, domainPreview, sector, theme, pages, animationStyle, featuresSummary) eksiksiz korumalıdır.
-- Mevcut verileri gereksiz yere silme; yalnızca talep edilen değişiklikleri uygula.
+Kalite ve güvenlik kuralları:
+- renderMode: "sandbox" ve customHtmlOverlay ile ajans kalitesinde, %100 kendi kendine yeten interaktif HTML5+CSS3+JS uygulaması üret.
+- KESİNLİKLE harici CDN, harici font, harici resim veya harici script (<script src=...>, <link href=...>) kullanma; sistem fontlarını, keskin inline SVG ikonlarını ve CSS :root tema değişkenlerini kullan.
+- Tüm sekmeler, sepetler, çekmeceler, modallar, filtreler, <canvas> imza alanı, barkod tarama veya SVG QR akışları gerçekten çalışsın; gerçekçi kurumsal Türkçe veri kullan.
+- Mevcut customHtmlOverlay üzerinde revizyon isteniyorsa tüm çalışan etkileşimleri koruyarak istenen değişikliği uygula.
 - Markdown kod bloğu veya JSON dışı metin ekleme; doğrudan saf JSON döndür.`;
 
 export function validateApiKey(raw) {
@@ -221,6 +238,7 @@ export async function executeGeminiGenerate(body, serverKey = '') {
       generationConfig: {
         responseMimeType: 'application/json',
         temperature: 0.55,
+        maxOutputTokens: 16384,
       },
     },
     timeoutMs: 90_000,

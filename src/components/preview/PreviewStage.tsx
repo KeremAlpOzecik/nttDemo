@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Code2, Columns2, Layers, Loader2, Monitor, Smartphone, X } from 'lucide-react';
+import { Columns2, Loader2, Monitor, Smartphone, X } from 'lucide-react';
 import type { AppBlueprint, ViewMode } from '../../types/studio';
 import { DesktopFrame, MobileFrame } from './DeviceFrame';
 import { DynamicAppRenderer } from './DynamicAppRenderer';
@@ -32,17 +32,12 @@ export const PreviewStage: React.FC<PreviewStageProps> = ({
     Record<string, Record<string, string | number>[]>
   >({});
   const [dismissedAlertIds, setDismissedAlertIds] = useState<string[]>([]);
-  const [overrideSandbox, setOverrideSandbox] = useState<boolean | null>(null);
 
   useEffect(() => {
     if (!blueprint.pages.some((p) => p.id === activePageId)) {
       setActivePageId(blueprint.pages[0]?.id || '');
     }
   }, [activePageId, blueprint.pages]);
-
-  useEffect(() => {
-    setOverrideSandbox(null);
-  }, [blueprint.renderMode, blueprint.customHtmlOverlay]);
 
   useEffect(() => {
     setCustomRowsByPage({});
@@ -70,9 +65,7 @@ export const PreviewStage: React.FC<PreviewStageProps> = ({
   }, []);
 
   const hasSandboxHtml = Boolean(blueprint.customHtmlOverlay && blueprint.customHtmlOverlay.trim());
-  const useSandbox =
-    hasSandboxHtml &&
-    (overrideSandbox !== null ? overrideSandbox : blueprint.renderMode === 'sandbox');
+  const useSandbox = hasSandboxHtml && blueprint.renderMode !== 'blueprint';
 
   const isDark = blueprint.theme.mode === 'dark';
 
@@ -153,36 +146,6 @@ export const PreviewStage: React.FC<PreviewStageProps> = ({
         </div>
       )}
 
-      {/* Unobtrusive Blueprint / HTML switch ONLY when customHtmlOverlay exists */}
-      {hasSandboxHtml && (
-        <div
-          className={`absolute z-30 flex items-center rounded-lg border border-white/[0.1] bg-[#111113]/90 p-0.5 backdrop-blur-md ${
-            isFullscreen ? 'left-6 top-6' : 'right-4 top-4'
-          }`}
-        >
-          <button
-            type="button"
-            onClick={() => setOverrideSandbox(false)}
-            className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-medium transition-colors ${
-              !useSandbox ? 'bg-white/[0.14] text-white' : 'text-zinc-400 hover:text-zinc-200'
-            }`}
-          >
-            <Layers className="h-3 w-3" />
-            Blueprint
-          </button>
-          <button
-            type="button"
-            onClick={() => setOverrideSandbox(true)}
-            className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-medium transition-colors ${
-              useSandbox ? 'bg-white/[0.14] text-white' : 'text-zinc-400 hover:text-zinc-200'
-            }`}
-          >
-            <Code2 className="h-3 w-3" />
-            HTML
-          </button>
-        </div>
-      )}
-
       {/* Clean Obsidian Stage */}
       <div className="relative min-h-0 flex-1 overflow-hidden bg-[#09090b] p-3">
         <div className="relative z-10 h-full w-full">
@@ -213,7 +176,7 @@ export const PreviewStage: React.FC<PreviewStageProps> = ({
                   {renderViewportContent('desktop')}
                 </DesktopFrame>
               </div>
-              <div className="flex shrink-0 items-center justify-center xl:w-[320px]">
+              <div className="flex shrink-0 items-center justify-center xl:w-[336px]">
                 <MobileFrame isDark={isDark} scale="split">
                   {renderViewportContent('mobile')}
                 </MobileFrame>
@@ -238,7 +201,7 @@ export const PreviewStage: React.FC<PreviewStageProps> = ({
                 className="flex items-center gap-2.5 rounded-full border border-white/[0.12] bg-[#111113]/95 px-4 py-2 text-xs font-medium text-zinc-100 shadow-2xl"
               >
                 <Loader2 className="h-3.5 w-3.5 animate-spin text-zinc-300" />
-                <span>Güncelleniyor...</span>
+                <span>POC güncelleniyor...</span>
               </motion.div>
             </motion.div>
           )}
