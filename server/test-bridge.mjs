@@ -7,9 +7,11 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import {
+  buildModelFallbackChain,
   createBridgeServer,
   extractHistoryText,
   extractJsonObject,
+  isRetryableStatus,
   parseEnvContent,
   resolveServerGeminiKey,
   sanitizeKey,
@@ -280,7 +282,93 @@ try {
     if (prevGoogle !== undefined) process.env.GOOGLE_API_KEY = prevGoogle;
   }
 
-  console.log('PASS: server/test-bridge.mjs (11/11 groups)');
+  // 12. Model fallback chain, retryable statuses, vercel.json & Vercel api/*.mjs handlers
+  assert.deepEqual(buildModelFallbackChain('gemini-4-neon'), [
+    'gemini-4-neon',
+    'gemini-4-helium',
+    'gemini-2.5-flash',
+  ]);
+  assert.deepEqual(buildModelFallbackChain('gemini-4-helium'), [
+    'gemini-4-helium',
+    'gemini-2.5-flash',
+  ]);
+  assert.deepEqual(buildModelFallbackChain('gemini-2.5-flash'), [
+    'gemini-2.5-flash',
+    'gemini-4-helium',
+  ]);
+  assert.deepEqual(buildModelFallbackChain(''), [
+    'gemini-4-neon',
+    'gemini-4-helium',
+    'gemini-2.5-flash',
+  ]);
+  assert.equal(isRetryableStatus(429), true);
+  assert.equal(isRetryableStatus(503), true);
+  assert.equal(isRetryableStatus(404), true);
+  assert.equal(isRetryableStatus(400), false);
+  assert.equal(isRetryableStatus(401), false);
+  assert.equal(isRetryableStatus(403), false);
+
+  const projectRoot = path.resolve(import.meta.dirname, '..');
+  const vercelCfg = JSON.parse(fs.readFileSync(path.join(projectRoot, 'vercel.json'), 'utf8'));
+  assert.equal(vercelCfg.outputDirectory, 'dist');
+  assert.ok(Array.isArray(vercelCfg.rewrites) && vercelCfg.rewrites.length >= 1);
+  assert.ok(vercelCfg.rewrites[0].source.includes('api/'));
+
+  const [statusMod, geminiMod, checkMod] = await Promise.all([
+    import('../api/gemini-status.mjs'),
+    import('../api/gemini.mjs'),
+    import('../api/check-gemini.mjs'),
+  ]);
+  assert.equal(typeof statusMod.default, 'function');
+  assert.equal(typeof geminiMod.default, 'function');
+  assert.equal(typeof checkMod.default, 'function');
+
+  // Verify mock invocation of api/gemini-status.mjs returns strictly boolean (never leaks secret)
+  function createMockRes() {
+    const headers = {};
+    let body = '';
+    return {
+      statusCode: 0,
+      setHeader(k, v) { headers[k.toLowerCase()] = v; },
+      end(chunk = '') { body += chunk; },
+      get headers() { return headers; },
+      get body() { return body; },
+    };
+  }
+
+  const prevG = process.env.GEMINI_API_KEY;
+  const prevGo = process.env.GOOGLE_API_KEY;
+  delete process.env.GEMINI_API_KEY;
+  delete process.env.GOOGLE_API_KEY;
+  try {
+    const resOff = createMockRes();
+    await statusMod.default({ method: 'GET', headers: { host: 'app.vercel.app' } }, resOff);
+    assert.equal(resOff.statusCode, 200);
+    assert.deepEqual(JSON.parse(resOff.body), { hasServerKey: false });
+
+    const mockSecret = 'AIzaVercelMockSecret99';
+    process.env.GEMINI_API_KEY = mockSecret;
+    const resOn = createMockRes();
+    await statusMod.default({ method: 'GET', headers: { host: 'app.vercel.app' } }, resOn);
+    assert.equal(resOn.statusCode, 200);
+    assert.deepEqual(JSON.parse(resOn.body), { hasServerKey: true });
+    assert.ok(!resOn.body.includes(mockSecret));
+
+    // Cross-origin rejection
+    const resForbidden = createMockRes();
+    await statusMod.default(
+      { method: 'GET', headers: { host: 'app.vercel.app', origin: 'https://evil.example' } },
+      resForbidden
+    );
+    assert.equal(resForbidden.statusCode, 403);
+  } finally {
+    if (prevG !== undefined) process.env.GEMINI_API_KEY = prevG;
+    else delete process.env.GEMINI_API_KEY;
+    if (prevGo !== undefined) process.env.GOOGLE_API_KEY = prevGo;
+    else delete process.env.GOOGLE_API_KEY;
+  }
+
+  console.log('PASS: server/test-bridge.mjs (12/12 groups)');
 } finally {
   await new Promise((resolve) => server.close(resolve));
   fs.rmSync(tmpBase, { recursive: true, force: true });

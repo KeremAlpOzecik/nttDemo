@@ -7,6 +7,17 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import {
+  buildModelFallbackChain,
+  executeGeminiCheck,
+  executeGeminiGenerate,
+  extractHistoryText,
+  extractJsonObject,
+  getEnvGeminiKey,
+  isRetryableStatus,
+} from '../api/_geminiCore.mjs';
+
+export { buildModelFallbackChain, extractHistoryText, extractJsonObject, isRetryableStatus };
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -16,25 +27,6 @@ const DEFAULT_ENV_FILE = path.resolve(PROJECT_ROOT, '.env');
 const HOST = '127.0.0.1';
 const DEFAULT_PORT = Number(process.env.PORT) || 4317;
 const MAX_BODY_BYTES = 30 * 1024 * 1024; // 30 MB (supports multimodal audio + export bundles)
-const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
-
-const SYSTEM_INSTRUCTION_TR = `Sen PitchForge Studio'nun canlı müşteri sunumu sırasında çalışan uzman AI Ürün Mimarı ve Ön Yüz Tasarım Motorusun.
-Görevin: Kullanıcının Türkçe metin veya sesli revizyon talebini analiz edip mevcut AppBlueprint JSON'unu güncellemek ve YALNIZCA geçerli bir JSON nesnesi döndürmektir.
-
-Döndürmen gereken JSON formatı:
-{
-  "assistantMessage": "Yapılan değişikliklerin kısa, profesyonel ve müşteriye güven veren Türkçe özeti.",
-  "transcript": "Sesli girdi varsa kullanıcının söylediklerinin Türkçe metni, yoksa null.",
-  "versionLabel": "Kısa sürüm etiketi (ör. Lacivert Kurumsal Tema, Vade Takibi Eklendi)",
-  "changeTags": ["En fazla 4 adet kısa etiket"],
-  "blueprint": { ...tam ve geçerli AppBlueprint nesnesi... }
-}
-
-Kurallar:
-- blueprint alanı mevcut şemanın tüm zorunlu alanlarını (appName, clientName, tagline, domainPreview, sector, theme, pages, animationStyle, featuresSummary) eksiksiz korumalıdır.
-- Mevcut verileri gereksiz yere silme; yalnızca talep edilen tema, grafik tipi, sayfa, KPI, tablo, uyarı veya hızlı aksiyon güncellemelerini uygula.
-- Türkçe kurumsal iş dilini kullan. Gerçekçi sayısal değerler üret.
-- Markdown kod bloğu veya JSON dışı metin ekleme; doğrudan saf JSON döndür.`;
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -247,80 +239,6 @@ function openFolderInExplorer(folderPath) {
   }
 }
 
-function validateApiKey(raw) {
-  const key = typeof raw === 'string' ? raw.trim() : '';
-  if (!key) {
-    throw new Error("Gemini API anahtarı boş olamaz. Ayarlar'dan geçerli bir anahtar girin.");
-  }
-  if (/[\s\x00-\x1f]/.test(key)) {
-    throw new Error('Gemini API anahtarı geçersiz boşluk veya kontrol karakteri içeriyor.');
-  }
-  return key;
-}
-
-function validateModelName(raw) {
-  const model = typeof raw === 'string' && raw.trim() ? raw.trim() : 'gemini-2.5-flash';
-  if (!/^[a-zA-Z0-9._-]+$/.test(model) || model.includes('..')) {
-    throw new Error('Geçersiz Gemini model adı.');
-  }
-  return model;
-}
-
-function redactSecret(msg, secret) {
-  const trimmed = typeof secret === 'string' ? secret.trim() : '';
-  if (!trimmed) return String(msg);
-  return String(msg).split(trimmed).join('[REDACTED]');
-}
-
-export function extractHistoryText(item) {
-  const rawText = typeof item?.text === 'string' ? item.text : item?.content;
-  return typeof rawText === 'string' ? rawText.trim() : '';
-}
-
-export function extractJsonObject(raw) {
-  const trimmed = typeof raw === 'string' ? raw.trim() : '';
-  if (!trimmed) {
-    throw new Error('Gemini boş yanıt döndürdü.');
-  }
-  try {
-    JSON.parse(trimmed);
-    return trimmed;
-  } catch {
-    // continue
-  }
-
-  const fenceStart = trimmed.indexOf('```');
-  if (fenceStart !== -1) {
-    const afterFence = trimmed.slice(fenceStart + 3);
-    const newlinePos = afterFence.indexOf('\n');
-    const body = newlinePos !== -1 ? afterFence.slice(newlinePos + 1) : afterFence;
-    const fenceEnd = body.indexOf('```');
-    if (fenceEnd !== -1) {
-      const candidate = body.slice(0, fenceEnd).trim();
-      try {
-        JSON.parse(candidate);
-        return candidate;
-      } catch {
-        // continue
-      }
-    }
-  }
-
-  const start = trimmed.indexOf('{');
-  const end = trimmed.lastIndexOf('}');
-  if (start !== -1 && end > start) {
-    const candidate = trimmed.slice(start, end + 1).trim();
-    try {
-      JSON.parse(candidate);
-      return candidate;
-    } catch {
-      // continue
-    }
-  }
-
-  throw new Error('Gemini yanıtından geçerli bir JSON nesnesi ayıklanamadı.');
-}
-
 /**
  * Minimal zero-dependency .env parser that returns key-value pairs
  * without mutating process.env. Never throws if the file is missing.
@@ -360,184 +278,20 @@ export function resolveServerGeminiKey(envFile = DEFAULT_ENV_FILE, env = process
   } catch {
     // Ignore unreadable .env safely without leaking details
   }
-  const candidates = [
-    fileVars.GEMINI_API_KEY,
-    fileVars.GOOGLE_API_KEY,
-    env?.GEMINI_API_KEY,
-    env?.GOOGLE_API_KEY,
-  ];
-  for (const candidate of candidates) {
+  for (const candidate of [fileVars.GEMINI_API_KEY, fileVars.GOOGLE_API_KEY]) {
     if (typeof candidate === 'string' && candidate.trim()) {
       return candidate.trim();
     }
   }
-  return '';
+  return getEnvGeminiKey(env);
 }
 
 async function handleGeminiGenerate(body, envFile = DEFAULT_ENV_FILE) {
-  const rawKey = typeof body?.apiKey === 'string' && body.apiKey.trim()
-    ? body.apiKey
-    : resolveServerGeminiKey(envFile);
-  const apiKey = validateApiKey(rawKey);
-  const model = validateModelName(body?.model);
-  const url = `${GEMINI_API_BASE}/${model}:generateContent`;
-
-  const history = Array.isArray(body?.history) ? body.history.slice(-12) : [];
-  const contents = [];
-  for (const item of history) {
-    const text = extractHistoryText(item);
-    if (!text) continue;
-    contents.push({
-      role: item.role === 'assistant' || item.role === 'model' ? 'model' : 'user',
-      parts: [{ text }],
-    });
-  }
-
-  const promptStr = typeof body?.prompt === 'string' ? body.prompt.trim() : '';
-  const hasAudio = typeof body?.audioBase64 === 'string' && body.audioBase64.trim().length > 0;
-  const userText =
-    `Mevcut AppBlueprint JSON:\n${body?.currentBlueprintJson ?? '{}'}\n\nKullanıcı talebi:\n` +
-    (promptStr || (hasAudio
-      ? "Ekli ses kaydını Türkçe olarak yazıya dök, talebi anla ve blueprint'i buna göre güncelle."
-      : ''));
-
-  const userParts = [{ text: userText }];
-  if (hasAudio) {
-    const mime = typeof body?.audioMimeType === 'string' && body.audioMimeType.trim()
-      ? body.audioMimeType.trim()
-      : 'audio/webm';
-    userParts.push({
-      inlineData: {
-        mimeType: mime,
-        data: body.audioBase64.trim(),
-      },
-    });
-  }
-  contents.push({ role: 'user', parts: userParts });
-
-  let resp;
-  try {
-    resp = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': apiKey,
-      },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION_TR }] },
-        contents,
-        generationConfig: {
-          responseMimeType: 'application/json',
-          temperature: 0.55,
-        },
-      }),
-      signal: AbortSignal.timeout(90_000),
-    });
-  } catch (err) {
-    throw new Error(redactSecret(`Gemini bağlantı hatası: ${err?.message || err}`, apiKey));
-  }
-
-  const text = await resp.text();
-  if (!resp.ok) {
-    let detail = `HTTP ${resp.status}`;
-    try {
-      const errJson = JSON.parse(text);
-      if (errJson?.error?.message) detail = errJson.error.message;
-    } catch {
-      // ignore parse failure
-    }
-    throw new Error(redactSecret(`Gemini API hatası (${resp.status}): ${detail}`, apiKey));
-  }
-
-  let data;
-  try {
-    data = JSON.parse(text);
-  } catch (err) {
-    throw new Error(redactSecret(`Gemini JSON yanıt hatası: ${err?.message || err}`, apiKey));
-  }
-
-  const parts = data?.candidates?.[0]?.content?.parts;
-  const rawText = Array.isArray(parts)
-    ? parts.map((p) => (typeof p?.text === 'string' ? p.text : '')).join('\n')
-    : '';
-  if (!rawText.trim()) {
-    const reason = data?.promptFeedback?.blockReason;
-    if (reason) throw new Error(`Gemini isteği engellendi: ${reason}`);
-    throw new Error('Gemini yanıtında metin içeriği bulunamadı.');
-  }
-
-  const parsed = JSON.parse(extractJsonObject(rawText));
-  const assistantMessage =
-    typeof parsed.assistantMessage === 'string'
-      ? parsed.assistantMessage
-      : 'Prototip başarıyla güncellendi.';
-  const transcript =
-    typeof parsed.transcript === 'string' && parsed.transcript.trim()
-      ? parsed.transcript.trim()
-      : null;
-  const versionLabel =
-    typeof parsed.versionLabel === 'string' && parsed.versionLabel.trim()
-      ? parsed.versionLabel.trim()
-      : 'AI Revizyonu';
-  const changeTags = Array.isArray(parsed.changeTags)
-    ? parsed.changeTags.filter((t) => typeof t === 'string' && t.trim()).map((t) => t.trim()).slice(0, 6)
-    : [];
-
-  let blueprintJson;
-  if (parsed.blueprint && typeof parsed.blueprint === 'object' && !Array.isArray(parsed.blueprint)) {
-    blueprintJson = JSON.stringify(parsed.blueprint);
-  } else if (typeof parsed.blueprint === 'string') {
-    blueprintJson = extractJsonObject(parsed.blueprint);
-  } else if (typeof parsed.blueprintJson === 'string') {
-    blueprintJson = extractJsonObject(parsed.blueprintJson);
-  } else if (parsed.pages && parsed.theme) {
-    blueprintJson = JSON.stringify(parsed);
-  } else {
-    throw new Error('Gemini yanıtında blueprint alanı bulunamadı.');
-  }
-
-  return { assistantMessage, transcript, versionLabel, changeTags, blueprintJson };
+  return executeGeminiGenerate(body, resolveServerGeminiKey(envFile));
 }
 
 async function handleCheckGemini(body, envFile = DEFAULT_ENV_FILE) {
-  const rawKey = typeof body?.apiKey === 'string' && body.apiKey.trim()
-    ? body.apiKey
-    : resolveServerGeminiKey(envFile);
-  const apiKey = validateApiKey(rawKey);
-  const model = validateModelName(body?.model);
-  const url = `${GEMINI_API_BASE}/${model}:generateContent`;
-
-  let resp;
-  try {
-    resp = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': apiKey,
-      },
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts: [{ text: 'Yanıt olarak yalnızca: BAGLANTI_OK' }] }],
-        generationConfig: { temperature: 0.0, maxOutputTokens: 16 },
-      }),
-      signal: AbortSignal.timeout(20_000),
-    });
-  } catch (err) {
-    throw new Error(redactSecret(`Gemini bağlantı testi başarısız: ${err?.message || err}`, apiKey));
-  }
-
-  const text = await resp.text();
-  if (!resp.ok) {
-    let detail = `HTTP ${resp.status}`;
-    try {
-      const errJson = JSON.parse(text);
-      if (errJson?.error?.message) detail = errJson.error.message;
-    } catch {
-      // ignore parse failure
-    }
-    throw new Error(redactSecret(`Bağlantı reddedildi (${resp.status}): ${detail}`, apiKey));
-  }
-
-  return { message: `Bağlantı başarılı (${model})` };
+  return executeGeminiCheck(body, resolveServerGeminiKey(envFile));
 }
 
 function sendJson(res, status, payload, extraHeaders = {}) {

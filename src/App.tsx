@@ -16,6 +16,7 @@ import { SettingsModal } from './components/SettingsModal';
 import { ExportModal } from './components/ExportModal';
 import { generateBlueprintRevision, type PresetCatalogEntry } from './services/geminiClient';
 import {
+  DEFAULT_GEMINI_MODEL,
   invokeGetDefaultExportDir,
   invokeGetGeminiStatus,
   invokeLoadStudioData,
@@ -32,7 +33,7 @@ const STORAGE_SETTINGS_KEY = 'settings_v1';
 
 const DEFAULT_SETTINGS: StudioSettings = {
   geminiApiKey: '',
-  geminiModel: 'gemini-2.5-flash',
+  geminiModel: DEFAULT_GEMINI_MODEL,
   firebaseConfig: null,
   defaultExportDir: 'C:\\PitchForgeExports',
   companyName: 'PitchForge Studio',

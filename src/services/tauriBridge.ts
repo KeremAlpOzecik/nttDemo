@@ -21,6 +21,12 @@ export interface GeminiBlueprintResponse {
   versionLabel: string;
   changeTags: string[];
   blueprintJson: string;
+  usedModel?: string;
+}
+
+export interface GeminiStatusResponse {
+  available: boolean;
+  hasServerKey: boolean;
 }
 
 export interface ExportWebAppRequest {
@@ -34,10 +40,14 @@ export interface ExportWebAppResponse {
   filesWritten: number;
 }
 
+export const DEFAULT_GEMINI_MODEL = 'gemini-4-neon';
+const FALLBACK_MODELS = ['gemini-4-helium', 'gemini-2.5-flash'];
 const STORAGE_PREFIX = 'pitchforge_studio_v1:';
 
 let cachedMode: RuntimeMode | null = null;
 let modeDetectionPromise: Promise<RuntimeMode> | null = null;
+let cachedGeminiStatus: GeminiStatusResponse | null = null;
+let geminiStatusPromise: Promise<GeminiStatusResponse> | null = null;
 
 export function isTauriEnvironment(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -51,6 +61,29 @@ export function getRuntimeMode(): RuntimeMode {
 export function canExportToDisk(): boolean {
   const mode = getRuntimeMode();
   return mode === 'tauri' || mode === 'local-bridge';
+}
+
+export function buildModelFallbackChain(requestedModel?: string): string[] {
+  const first = (requestedModel ?? '').trim() || DEFAULT_GEMINI_MODEL;
+  const seen = new Set<string>();
+  const chain: string[] = [];
+  for (const m of [first, ...FALLBACK_MODELS]) {
+    if (m && !seen.has(m)) {
+      seen.add(m);
+      chain.push(m);
+    }
+  }
+  return chain;
+}
+
+function redactSecret(text: string, secret: string): string {
+  const trimmed = secret.trim();
+  if (!trimmed || trimmed.length < 6) return text;
+  return text.split(trimmed).join('[REDACTED]');
+}
+
+function isRetryableStatus(status: number): boolean {
+  return status === 429 || status === 503 || status === 404;
 }
 
 export async function detectRuntimeMode(): Promise<RuntimeMode> {
@@ -77,20 +110,65 @@ export async function detectRuntimeMode(): Promise<RuntimeMode> {
         });
         window.clearTimeout(timeout);
         if (res.ok) {
-          const data = (await res.json()) as { ok?: boolean; mode?: string };
-          if (data?.ok === true && data?.mode === 'local-bridge') {
-            cachedMode = 'local-bridge';
-            return 'local-bridge';
+          const ct = res.headers.get('content-type') ?? '';
+          if (ct.includes('application/json')) {
+            const data = (await res.json()) as { ok?: boolean; mode?: string };
+            if (data?.ok === true && data?.mode === 'local-bridge') {
+              cachedMode = 'local-bridge';
+              return 'local-bridge';
+            }
           }
         }
       } catch {
-        // Pure browser / Vite dev mode without local bridge
+        // Pure browser / hosted static mode
       }
       cachedMode = 'browser';
       return 'browser';
     })();
   }
   return modeDetectionPromise;
+}
+
+export async function invokeGetGeminiStatus(): Promise<GeminiStatusResponse> {
+  if (isTauriEnvironment()) {
+    return { available: false, hasServerKey: false };
+  }
+  if (cachedGeminiStatus !== null) {
+    return cachedGeminiStatus;
+  }
+  if (!geminiStatusPromise) {
+    geminiStatusPromise = (async () => {
+      if (typeof window === 'undefined' || typeof fetch === 'undefined') {
+        cachedGeminiStatus = { available: false, hasServerKey: false };
+        return cachedGeminiStatus;
+      }
+      try {
+        const controller = new AbortController();
+        const timeout = window.setTimeout(() => controller.abort(), 1400);
+        const res = await fetch('/api/gemini-status', {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+          signal: controller.signal,
+        });
+        window.clearTimeout(timeout);
+        if (res.ok) {
+          const ct = res.headers.get('content-type') ?? '';
+          if (ct.includes('application/json')) {
+            const data = (await res.json()) as { hasServerKey?: unknown };
+            if (typeof data?.hasServerKey === 'boolean') {
+              cachedGeminiStatus = { available: true, hasServerKey: data.hasServerKey };
+              return cachedGeminiStatus;
+            }
+          }
+        }
+      } catch {
+        // No server Gemini proxy available (e.g., GitHub Pages or pure Vite dev)
+      }
+      cachedGeminiStatus = { available: false, hasServerKey: false };
+      return cachedGeminiStatus;
+    })();
+  }
+  return geminiStatusPromise;
 }
 
 async function tauriInvoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
@@ -109,7 +187,7 @@ async function bridgeJson<T>(url: string, init?: RequestInit): Promise<T> {
   });
 
   if (!res.ok) {
-    let message = `Yerel köprü hatası (${res.status})`;
+    let message = `Sunucu hatası (${res.status})`;
     try {
       const errData = (await res.json()) as { error?: string; message?: string };
       if (errData?.error) message = errData.error;
@@ -138,7 +216,8 @@ function sanitizeJsonText(raw: string): string {
 
 function normalizeGeminiPayload(
   rawText: string,
-  fallbackBlueprintJson: string
+  fallbackBlueprintJson: string,
+  usedModel?: string
 ): GeminiBlueprintResponse {
   const cleaned = sanitizeJsonText(rawText);
   const parsed = JSON.parse(cleaned) as Record<string, unknown>;
@@ -165,6 +244,7 @@ function normalizeGeminiPayload(
       ? parsed.changeTags.filter((x): x is string => typeof x === 'string').slice(0, 6)
       : ['Tasarım Güncellemesi'],
     blueprintJson,
+    usedModel,
   };
 }
 
@@ -177,25 +257,33 @@ export async function invokeGeminiGenerateBlueprint(
   if (mode === 'tauri') {
     try {
       return await tauriInvoke<GeminiBlueprintResponse>('gemini_generate_blueprint', {
-        request,
+        request: {
+          ...request,
+          model: request.model || DEFAULT_GEMINI_MODEL,
+        },
       });
     } catch (err) {
       throw new Error(err instanceof Error ? err.message : String(err));
     }
   }
 
-  if (mode === 'local-bridge') {
+  // Prefer server Gemini proxy on both local-bridge AND Vercel hosted deployments
+  const status = await invokeGetGeminiStatus();
+  if (mode === 'local-bridge' || (status.available && (status.hasServerKey || request.apiKey.trim()))) {
     return bridgeJson<GeminiBlueprintResponse>('/api/gemini', {
       method: 'POST',
-      body: JSON.stringify(request),
+      body: JSON.stringify({
+        ...request,
+        model: request.model || DEFAULT_GEMINI_MODEL,
+      }),
     });
   }
 
-  // Tier 3: Pure browser dev fallback using x-goog-api-key header
-  const model = request.model || 'gemini-2.5-flash';
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-    model
-  )}:generateContent`;
+  // Tier 3: Pure browser direct fetch with automatic fallback chain (429/503/404 only)
+  const apiKey = request.apiKey.trim();
+  if (!apiKey) {
+    throw new Error('Geçerli bir Gemini API anahtarı girin.');
+  }
 
   const parts: Array<Record<string, unknown>> = [];
 
@@ -243,102 +331,105 @@ export async function invokeGeminiGenerateBlueprint(
     },
   };
 
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-goog-api-key': request.apiKey.trim(),
-    },
-    body: JSON.stringify(body),
-  });
+  const models = buildModelFallbackChain(request.model);
+  let lastError = 'Gemini API yanıt vermedi.';
 
-  if (!res.ok) {
-    const errText = await res.text().catch(() => '');
-    throw new Error(`Gemini API hatası (${res.status}): ${errText.slice(0, 260) || res.statusText}`);
-  }
+  for (let i = 0; i < models.length; i++) {
+    const model = models[i]!;
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+      model
+    )}:generateContent`;
 
-  const data = (await res.json()) as {
-    candidates?: Array<{
-      content?: { parts?: Array<{ text?: string }> };
-    }>;
-  };
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+      },
+      body: JSON.stringify(body),
+    });
 
-  const candidateText =
-    data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('\n') ?? '';
-  if (!candidateText.trim()) {
-    throw new Error('Gemini API boş yanıt döndürdü. Lütfen tekrar deneyin.');
-  }
+    if (res.ok) {
+      const data = (await res.json()) as {
+        candidates?: Array<{
+          content?: { parts?: Array<{ text?: string }> };
+        }>;
+      };
+      const candidateText =
+        data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('\n') ?? '';
+      if (!candidateText.trim()) {
+        throw new Error('Gemini API boş yanıt döndürdü.');
+      }
+      return normalizeGeminiPayload(candidateText, request.currentBlueprintJson, model);
+    }
 
-  return normalizeGeminiPayload(candidateText, request.currentBlueprintJson);
-}
+    const errText = redactSecret(await res.text().catch(() => ''), apiKey);
+    lastError = `Gemini API hatası (${res.status}): ${errText.slice(0, 220) || res.statusText}`;
 
-export interface GeminiStatusResponse {
-  hasServerKey: boolean;
-}
-
-export async function invokeGetGeminiStatus(): Promise<GeminiStatusResponse> {
-  const mode = await detectRuntimeMode();
-
-  if (mode === 'local-bridge') {
-    try {
-      const res = await bridgeJson<{ hasServerKey?: boolean }>('/api/gemini-status', {
-        method: 'GET',
-      });
-      return { hasServerKey: Boolean(res?.hasServerKey) };
-    } catch {
-      return { hasServerKey: false };
+    if (!isRetryableStatus(res.status) || i === models.length - 1) {
+      throw new Error(lastError);
     }
   }
 
-  return { hasServerKey: false };
+  throw new Error(lastError);
 }
 
 export async function invokeCheckGeminiConnection(apiKey: string, model: string): Promise<string> {
   const mode = await detectRuntimeMode();
-
-  if (!apiKey.trim() && mode !== 'local-bridge' && mode !== 'tauri') {
-    throw new Error('Geçerli bir Gemini API anahtarı girin.');
-  }
+  const requestedModel = (model || '').trim() || DEFAULT_GEMINI_MODEL;
 
   if (mode === 'tauri') {
-    return tauriInvoke<string>('check_gemini_connection', { apiKey, model });
+    return tauriInvoke<string>('check_gemini_connection', { apiKey, model: requestedModel });
   }
 
-  if (mode === 'local-bridge') {
+  const status = await invokeGetGeminiStatus();
+  if (mode === 'local-bridge' || (status.available && (status.hasServerKey || apiKey.trim()))) {
     const res = await bridgeJson<{ message: string }>('/api/check-gemini', {
       method: 'POST',
-      body: JSON.stringify({ apiKey: apiKey.trim(), model: model || 'gemini-2.5-flash' }),
+      body: JSON.stringify({ apiKey: apiKey.trim(), model: requestedModel }),
     });
     return res.message;
   }
 
-  if (!apiKey.trim()) {
+  const trimmedKey = apiKey.trim();
+  if (!trimmedKey) {
     throw new Error('Geçerli bir Gemini API anahtarı girin.');
   }
 
-  const targetModel = model || 'gemini-2.5-flash';
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-    targetModel
-  )}:generateContent`;
+  const models = buildModelFallbackChain(requestedModel);
+  let lastError = 'Bağlantı başarısız.';
 
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-goog-api-key': apiKey.trim(),
-    },
-    body: JSON.stringify({
-      contents: [{ role: 'user', parts: [{ text: 'Sadece "OK" yaz.' }] }],
-      generationConfig: { maxOutputTokens: 8, temperature: 0 },
-    }),
-  });
+  for (let i = 0; i < models.length; i++) {
+    const targetModel = models[i]!;
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+      targetModel
+    )}:generateContent`;
 
-  if (!res.ok) {
-    const errBody = await res.text().catch(() => '');
-    throw new Error(`Bağlantı başarısız (${res.status}): ${errBody.slice(0, 180) || res.statusText}`);
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': trimmedKey,
+      },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [{ text: 'Sadece "OK" yaz.' }] }],
+        generationConfig: { maxOutputTokens: 8, temperature: 0 },
+      }),
+    });
+
+    if (res.ok) {
+      return `Bağlantı başarılı — ${targetModel} hazır.`;
+    }
+
+    const errBody = redactSecret(await res.text().catch(() => ''), trimmedKey);
+    lastError = `Bağlantı başarısız (${res.status}): ${errBody.slice(0, 180) || res.statusText}`;
+
+    if (!isRetryableStatus(res.status) || i === models.length - 1) {
+      throw new Error(lastError);
+    }
   }
 
-  return `Bağlantı başarılı — ${targetModel} kullanıma hazır.`;
+  throw new Error(lastError);
 }
 
 export async function invokeExportWebApp(
@@ -357,7 +448,6 @@ export async function invokeExportWebApp(
     });
   }
 
-  // Tier 3: Browser fallback downloads portable bundle JSON
   const entries = Object.entries(request.files);
   const bundlePayload = {
     projectSlug: request.projectSlug,
@@ -408,7 +498,7 @@ export async function invokeSaveStudioData(key: string, jsonData: string): Promi
       await tauriInvoke<void>('save_studio_data', { key, jsonData });
       return;
     } catch {
-      // Fall through to localStorage
+      // Fall through
     }
   } else if (mode === 'local-bridge') {
     try {
@@ -418,7 +508,7 @@ export async function invokeSaveStudioData(key: string, jsonData: string): Promi
       });
       return;
     } catch {
-      // Fall through to localStorage
+      // Fall through
     }
   }
 
@@ -437,7 +527,7 @@ export async function invokeLoadStudioData(key: string): Promise<string | null> 
       const value = await tauriInvoke<string | null>('load_studio_data', { key });
       if (value !== null && value !== undefined) return value;
     } catch {
-      // Fall through to localStorage
+      // Fall through
     }
   } else if (mode === 'local-bridge') {
     try {
@@ -447,7 +537,7 @@ export async function invokeLoadStudioData(key: string): Promise<string | null> 
       );
       if (res?.data !== null && res?.data !== undefined) return res.data;
     } catch {
-      // Fall through to localStorage
+      // Fall through
     }
   }
 

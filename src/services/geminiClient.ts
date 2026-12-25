@@ -6,7 +6,7 @@ import type {
   KpiMetric,
   ThemeTokens,
 } from '../types/studio';
-import { invokeGeminiGenerateBlueprint } from './tauriBridge';
+import { DEFAULT_GEMINI_MODEL, invokeGeminiGenerateBlueprint } from './tauriBridge';
 
 export const GEMINI_SYSTEM_PROMPT = `Sen PitchForge Studio'nun kıdemli Ürün Mimarı ve UI/UX uzmanısın.
 Görevin: Mevcut AppBlueprint JSON yapısını Türkçe metin veya sesli komuta göre eksiksiz güncellemek ve SADECE geçerli JSON döndürmektir.
@@ -623,7 +623,7 @@ export async function generateBlueprintRevision(params: {
   const response = await invokeGeminiGenerateBlueprint(
     {
       apiKey: apiKey.trim(),
-      model: model || 'gemini-2.5-flash',
+      model: model || DEFAULT_GEMINI_MODEL,
       prompt: prompt.trim(),
       currentBlueprintJson: JSON.stringify(currentBlueprint),
       history: mappedHistory,

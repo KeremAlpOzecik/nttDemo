@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Check, Eye, EyeOff, Loader2, Trash2, X, AlertCircle } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import type { FirebaseConfig, StudioSettings } from '../types/studio';
-import { invokeCheckGeminiConnection } from '../services/tauriBridge';
+import { DEFAULT_GEMINI_MODEL, invokeCheckGeminiConnection } from '../services/tauriBridge';
 import { parseFirebaseConfigInput } from '../services/firebaseService';
 
 interface SettingsModalProps {
@@ -17,9 +17,11 @@ interface SettingsModalProps {
 type TabId = 'gemini' | 'firebase' | 'export';
 
 const GEMINI_MODELS = [
-  { id: 'gemini-2.5-flash', label: 'gemini-2.5-flash' },
-  { id: 'gemini-2.5-pro', label: 'gemini-2.5-pro' },
-  { id: 'gemini-2.0-flash', label: 'gemini-2.0-flash' },
+  { id: 'gemini-4-neon', label: 'Gemini 4 Neon (Önerilen)' },
+  { id: 'gemini-4-helium', label: 'Gemini 4 Helium (Hızlı Yedek)' },
+  { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen' },
+  { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon' },
+  { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
 ];
 
 export function SettingsModal({
@@ -34,7 +36,7 @@ export function SettingsModal({
   const [showKey, setShowKey] = useState(false);
 
   const [geminiApiKey, setGeminiApiKey] = useState(settings.geminiApiKey);
-  const [geminiModel, setGeminiModel] = useState(settings.geminiModel || 'gemini-2.5-flash');
+  const [geminiModel, setGeminiModel] = useState(settings.geminiModel || DEFAULT_GEMINI_MODEL);
   const [defaultExportDir, setDefaultExportDir] = useState(settings.defaultExportDir);
   const [companyName, setCompanyName] = useState(settings.companyName);
 
@@ -48,7 +50,7 @@ export function SettingsModal({
   useEffect(() => {
     if (open) {
       setGeminiApiKey(settings.geminiApiKey);
-      setGeminiModel(settings.geminiModel || 'gemini-2.5-flash');
+      setGeminiModel(settings.geminiModel || DEFAULT_GEMINI_MODEL);
       setDefaultExportDir(settings.defaultExportDir);
       setCompanyName(settings.companyName);
       setFirebaseConfig(settings.firebaseConfig);
@@ -112,7 +114,7 @@ export function SettingsModal({
 
     onSaveSettings({
       geminiApiKey: geminiApiKey.trim(),
-      geminiModel: geminiModel || 'gemini-2.5-flash',
+      geminiModel: geminiModel || DEFAULT_GEMINI_MODEL,
       firebaseConfig: finalFirebase,
       defaultExportDir: defaultExportDir.trim() || 'C:\\PitchForgeExports',
       companyName: companyName.trim() || 'PitchForge Studio',
@@ -186,7 +188,7 @@ export function SettingsModal({
                         value={geminiApiKey}
                         onChange={(e) => setGeminiApiKey(e.target.value)}
                         placeholder={
-                          hasServerKey ? 'Sunucu .env anahtarı aktif' : 'AIzaSy...'
+                          hasServerKey ? 'Sunucu anahtarı aktif' : 'AIzaSy...'
                         }
                         className="w-full pl-3 pr-9 py-2 rounded-lg bg-[#09090b] border border-white/[0.1] text-xs font-mono text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-white/30"
                       />

@@ -36,11 +36,19 @@ Tarayıcıda `http://localhost:5173` adresini açın. (Diske doğrudan proje ür
 
 ## Gemini API ve Firebase Kurulumu
 
-Üst çubuktaki **Ayarlar** simgesine tıklayın:
+Üst çubuktaki **Gemini** veya **Ayarlar** simgesine tıklayın:
 
-1. **Gemini API**: Google AI Studio anahtarınızı girin, model seçin (varsayılan: `gemini-2.5-flash`) ve **Bağlantıyı Test Et** ile doğrulayın.
-2. **Firebase Bulut**: Firebase projenizden aldığınız config JSON'ını veya `const firebaseConfig = { ... }` bloğunu yapıştırıp **Yapılandırmayı Doğrula** deyin.
+1. **Gemini API**: Varsayılan model **`gemini-4-neon`** (`429`/`503`/`404` durumunda otomatik olarak `gemini-4-helium` → `gemini-2.5-flash` yedek zincirine geçer). Anahtarınızı arayüzden veya yerel `.env` dosyasından (`GEMINI_API_KEY=...`) tanımlayabilirsiniz.
+2. **Firebase Bulut**: Firebase projenizden aldığınız config JSON'ını veya `const firebaseConfig = { ... }` bloğunu yapıştırıp **Doğrula** deyin.
 3. **Dışa Aktarma**: Onaylanan web uygulamalarının kaydedileceği varsayılan klasörü (ör. `C:\PitchForgeExports`) belirleyin.
+
+## Arkadaşlarla Güvenli Paylaşım (Vercel Proxy)
+
+API anahtarınızı tarayıcıda veya GitHub'da **hiçbir zaman** paylaşmadan tek bir canlı link vermek için Vercel dağıtımı hazırdır (`vercel.json` + `api/*.mjs`):
+
+1. Depoyu GitHub'a gönderin ve [Vercel](https://vercel.com) üzerinden içe aktarın.
+2. Vercel proje ayarlarında **Environment Variables** bölümüne `GEMINI_API_KEY` değerini ekleyin.
+3. Yayınlayın ve oluşan tek linki arkadaşlarınızla paylaşın — kimsenin API anahtarı girmesine gerek kalmaz, anahtar yalnızca sunucu tarafındaki `/api/gemini` proxy'sinde kullanılır.
 
 ## Yerel Köprü Sunucusu (`server/localBridgeServer.mjs`)
 

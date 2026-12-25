@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import type { RevisionVersion, ViewMode } from '../types/studio';
-import { invokeCheckGeminiConnection } from '../services/tauriBridge';
+import { DEFAULT_GEMINI_MODEL, invokeCheckGeminiConnection } from '../services/tauriBridge';
 
 interface HeaderBarProps {
   clientName: string;
@@ -44,8 +44,11 @@ const VIEW_MODES: Array<{ id: ViewMode; label: string }> = [
 ];
 
 const MODELS = [
-  { id: 'gemini-2.5-flash', label: 'gemini-2.5-flash' },
-  { id: 'gemini-2.5-pro', label: 'gemini-2.5-pro' },
+  { id: 'gemini-4-neon', label: 'Gemini 4 Neon (Önerilen)' },
+  { id: 'gemini-4-helium', label: 'Gemini 4 Helium (Hızlı Yedek)' },
+  { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen' },
+  { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon' },
+  { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
 ];
 
 export function HeaderBar({
@@ -72,7 +75,7 @@ export function HeaderBar({
   const [versionMenuOpen, setVersionMenuOpen] = useState(false);
   const [geminiPopoverOpen, setGeminiPopoverOpen] = useState(false);
   const [keyDraft, setKeyDraft] = useState(geminiApiKey);
-  const [modelDraft, setModelDraft] = useState(geminiModel || 'gemini-2.5-flash');
+  const [modelDraft, setModelDraft] = useState(geminiModel || DEFAULT_GEMINI_MODEL);
   const [testing, setTesting] = useState(false);
   const [testState, setTestState] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -84,7 +87,7 @@ export function HeaderBar({
   }, [geminiApiKey]);
 
   useEffect(() => {
-    setModelDraft(geminiModel || 'gemini-2.5-flash');
+    setModelDraft(geminiModel || DEFAULT_GEMINI_MODEL);
   }, [geminiModel]);
 
   useEffect(() => {
@@ -296,7 +299,7 @@ export function HeaderBar({
                     />
                     <span className="text-xs font-semibold text-zinc-100">
                       {hasServerKey && !geminiApiKey
-                        ? 'Gemini (.env aktif)'
+                        ? 'Sunucu anahtarı aktif'
                         : isLiveGemini
                           ? 'Gemini bağlı'
                           : 'Gemini bağla'}
@@ -319,7 +322,7 @@ export function HeaderBar({
                       setKeyDraft(e.target.value);
                       setTestState(null);
                     }}
-                    placeholder={hasServerKey ? 'Sunucu .env anahtarı kullanılıyor' : 'AIzaSy...'}
+                    placeholder={hasServerKey ? 'Sunucu anahtarı aktif' : 'AIzaSy...'}
                     className="w-full px-2.5 py-2 rounded-lg bg-[#09090b] border border-white/[0.1] text-xs font-mono text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-white/30"
                   />
 

@@ -2,6 +2,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 const GEMINI_API_BASE: &str = "https://generativelanguage.googleapis.com/v1beta/models";
+const DEFAULT_GEMINI_MODEL: &str = "gemini-4-neon";
+const FALLBACK_MODELS: &[&str] = &["gemini-4-helium", "gemini-2.5-flash"];
 
 const SYSTEM_INSTRUCTION_TR: &str = r#"Sen PitchForge Studio'nun canlı müşteri sunumu sırasında çalışan uzman AI Ürün Mimarı ve Ön Yüz Tasarım Motorusun.
 Görevin: Kullanıcının Türkçe metin veya sesli revizyon talebini analiz edip mevcut AppBlueprint JSON'unu güncellemek ve YALNIZCA geçerli bir JSON nesnesi döndürmektir.
@@ -50,6 +52,8 @@ pub struct GeminiBlueprintResponse {
     pub version_label: String,
     pub change_tags: Vec<String>,
     pub blueprint_json: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub used_model: Option<String>,
 }
 
 pub fn validate_api_key(raw: &str) -> Result<String, String> {
@@ -93,7 +97,7 @@ fn resolve_api_key_from_env(request_key: &str) -> Result<String, String> {
 pub fn validate_model_name(raw: &str) -> Result<String, String> {
     let model = raw.trim();
     let effective = if model.is_empty() {
-        "gemini-2.5-flash"
+        DEFAULT_GEMINI_MODEL
     } else {
         model
     };
@@ -107,6 +111,22 @@ pub fn validate_model_name(raw: &str) -> Result<String, String> {
         return Err("Geçersiz Gemini model adı.".to_string());
     }
     Ok(effective.to_string())
+}
+
+pub fn build_model_fallback_chain(requested: &str) -> Result<Vec<String>, String> {
+    let primary = validate_model_name(requested)?;
+    let mut chain = vec![primary];
+    for fallback in FALLBACK_MODELS {
+        let fb = (*fallback).to_string();
+        if !chain.contains(&fb) {
+            chain.push(fb);
+        }
+    }
+    Ok(chain)
+}
+
+pub fn is_retryable_status(status: u16) -> bool {
+    matches!(status, 429 | 503 | 404)
 }
 
 pub fn redact_secret(message: &str, secret: &str) -> String {
@@ -292,6 +312,7 @@ fn parse_blueprint_response_text(raw_text: &str) -> Result<GeminiBlueprintRespon
         version_label,
         change_tags,
         blueprint_json,
+        used_model: None,
     })
 }
 
@@ -333,30 +354,36 @@ fn build_http_client() -> Result<reqwest::Client, String> {
         .map_err(|e| format!("HTTP istemcisi oluşturulamadı: {e}"))
 }
 
-pub async fn generate_blueprint(
-    request: GeminiBlueprintRequest,
-) -> Result<GeminiBlueprintResponse, String> {
-    let api_key = resolve_api_key_from_env(&request.api_key)?;
-    let model = validate_model_name(&request.model)?;
-    let url = build_endpoint_url(&model);
-    let payload = build_generate_payload(&request);
+async fn post_gemini_with_fallback(
+    client: &reqwest::Client,
+    api_key: &str,
+    requested_model: &str,
+    payload: &Value,
+    error_prefix: &str,
+) -> Result<(String, String), String> {
+    let models = build_model_fallback_chain(requested_model)?;
+    let mut last_error: Option<String> = None;
 
-    let client = build_http_client()?;
-    let resp = client
-        .post(&url)
-        .header("x-goog-api-key", &api_key)
-        .json(&payload)
-        .send()
-        .await
-        .map_err(|e| redact_secret(&format!("Gemini bağlantı hatası: {e}"), &api_key))?;
+    for (idx, current_model) in models.iter().enumerate() {
+        let url = build_endpoint_url(current_model);
+        let resp = client
+            .post(&url)
+            .header("x-goog-api-key", api_key)
+            .json(payload)
+            .send()
+            .await
+            .map_err(|e| redact_secret(&format!("{error_prefix}: {e}"), api_key))?;
 
-    let status = resp.status();
-    let body_text = resp
-        .text()
-        .await
-        .map_err(|e| redact_secret(&format!("Gemini yanıtı okunamadı: {e}"), &api_key))?;
+        let status = resp.status();
+        let body_text = resp
+            .text()
+            .await
+            .map_err(|e| redact_secret(&format!("Gemini yanıtı okunamadı: {e}"), api_key))?;
 
-    if !status.is_success() {
+        if status.is_success() {
+            return Ok((body_text, current_model.clone()));
+        }
+
         let safe_detail = serde_json::from_str::<Value>(&body_text)
             .ok()
             .and_then(|v| {
@@ -366,22 +393,49 @@ pub async fn generate_blueprint(
                     .map(ToString::to_string)
             })
             .unwrap_or_else(|| format!("HTTP {}", status.as_u16()));
-        return Err(redact_secret(
-            &format!("Gemini API hatası ({}): {}", status.as_u16(), safe_detail),
-            &api_key,
-        ));
+
+        let err_msg = redact_secret(
+            &format!("{error_prefix} ({}, {current_model}): {safe_detail}", status.as_u16()),
+            api_key,
+        );
+        last_error = Some(err_msg.clone());
+
+        let has_more = idx + 1 < models.len();
+        if !has_more || !is_retryable_status(status.as_u16()) {
+            return Err(err_msg);
+        }
     }
+
+    Err(last_error.unwrap_or_else(|| format!("{error_prefix}: Tüm modeller başarısız oldu.")))
+}
+
+pub async fn generate_blueprint(
+    request: GeminiBlueprintRequest,
+) -> Result<GeminiBlueprintResponse, String> {
+    let api_key = resolve_api_key_from_env(&request.api_key)?;
+    let payload = build_generate_payload(&request);
+    let client = build_http_client()?;
+
+    let (body_text, used_model) = post_gemini_with_fallback(
+        &client,
+        &api_key,
+        &request.model,
+        &payload,
+        "Gemini API hatası",
+    )
+    .await?;
 
     let response_json: Value = serde_json::from_str(&body_text)
         .map_err(|e| redact_secret(&format!("Gemini JSON yanıt hatası: {e}"), &api_key))?;
     let raw_text = extract_candidate_text(&response_json)?;
-    parse_blueprint_response_text(&raw_text)
+    let mut parsed = parse_blueprint_response_text(&raw_text)?;
+    parsed.used_model = Some(used_model);
+    Ok(parsed)
 }
 
 pub async fn check_connection(api_key: String, model: String) -> Result<String, String> {
     let api_key = resolve_api_key_from_env(&api_key)?;
-    let model = validate_model_name(&model)?;
-    let url = build_endpoint_url(&model);
+    let requested = validate_model_name(&model)?;
 
     let payload = json!({
         "contents": [{
@@ -399,37 +453,20 @@ pub async fn check_connection(api_key: String, model: String) -> Result<String, 
         .build()
         .map_err(|e| format!("HTTP istemcisi oluşturulamadı: {e}"))?;
 
-    let resp = client
-        .post(&url)
-        .header("x-goog-api-key", &api_key)
-        .json(&payload)
-        .send()
-        .await
-        .map_err(|e| redact_secret(&format!("Gemini bağlantı testi başarısız: {e}"), &api_key))?;
+    let (_, used_model) = post_gemini_with_fallback(
+        &client,
+        &api_key,
+        &requested,
+        &payload,
+        "Bağlantı reddedildi",
+    )
+    .await?;
 
-    let status = resp.status();
-    let body_text = resp
-        .text()
-        .await
-        .map_err(|e| redact_secret(&format!("Gemini yanıtı okunamadı: {e}"), &api_key))?;
-
-    if !status.is_success() {
-        let safe_detail = serde_json::from_str::<Value>(&body_text)
-            .ok()
-            .and_then(|v| {
-                v.get("error")
-                    .and_then(|e| e.get("message"))
-                    .and_then(Value::as_str)
-                    .map(ToString::to_string)
-            })
-            .unwrap_or_else(|| format!("HTTP {}", status.as_u16()));
-        return Err(redact_secret(
-            &format!("Bağlantı reddedildi ({}): {}", status.as_u16(), safe_detail),
-            &api_key,
-        ));
+    if used_model != requested {
+        Ok(format!("Bağlantı başarılı ({used_model}, {requested} yedeği)"))
+    } else {
+        Ok(format!("Bağlantı başarılı ({used_model})"))
     }
-
-    Ok(format!("Bağlantı başarılı ({model})"))
 }
 
 #[cfg(test)]
@@ -538,10 +575,29 @@ mod tests {
         assert!(validate_api_key("AIza bad key").is_err());
         assert_eq!(validate_api_key("  AIzaTestKey  ").unwrap(), "AIzaTestKey");
 
-        assert_eq!(validate_model_name("").unwrap(), "gemini-2.5-flash");
+        assert_eq!(validate_model_name("").unwrap(), "gemini-4-neon");
         assert_eq!(validate_model_name("gemini-2.5-pro").unwrap(), "gemini-2.5-pro");
         assert!(validate_model_name("gemini?key=leak").is_err());
         assert!(validate_model_name("../other").is_err());
+
+        assert_eq!(
+            build_model_fallback_chain("gemini-4-neon").unwrap(),
+            vec!["gemini-4-neon", "gemini-4-helium", "gemini-2.5-flash"]
+        );
+        assert_eq!(
+            build_model_fallback_chain("gemini-4-helium").unwrap(),
+            vec!["gemini-4-helium", "gemini-2.5-flash"]
+        );
+        assert_eq!(
+            build_model_fallback_chain("gemini-2.5-flash").unwrap(),
+            vec!["gemini-2.5-flash", "gemini-4-helium"]
+        );
+        assert!(is_retryable_status(429));
+        assert!(is_retryable_status(503));
+        assert!(is_retryable_status(404));
+        assert!(!is_retryable_status(400));
+        assert!(!is_retryable_status(401));
+        assert!(!is_retryable_status(403));
 
         let msg = "Request failed for key AIzaSuperSecret999!";
         let safe = redact_secret(msg, "AIzaSuperSecret999");

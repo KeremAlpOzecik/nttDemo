@@ -1,0 +1,30 @@
+import {
+  executeGeminiCheck,
+  getEnvGeminiKey,
+  isSameOriginRequest,
+  readApiBody,
+  sendApiJson,
+} from './_geminiCore.mjs';
+
+export default async function handler(req, res) {
+  if (!isSameOriginRequest(req)) {
+    sendApiJson(res, 403, { error: 'Forbidden origin' });
+    return;
+  }
+
+  if ((req.method || 'GET').toUpperCase() !== 'POST') {
+    res.setHeader('Allow', 'POST');
+    sendApiJson(res, 405, { error: 'Method Not Allowed' });
+    return;
+  }
+
+  try {
+    const body = await readApiBody(req);
+    const serverKey = getEnvGeminiKey(process.env);
+    const result = await executeGeminiCheck(body, serverKey);
+    sendApiJson(res, 200, result);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    sendApiJson(res, 400, { error: message });
+  }
+}
