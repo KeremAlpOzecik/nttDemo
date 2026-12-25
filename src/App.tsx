@@ -342,6 +342,7 @@ export default function App() {
         audioBase64?: string;
         audioMimeType?: string;
         durationSec?: number;
+        fromScratch?: boolean;
       }
     ) => {
       if (isGenerating) return;
@@ -380,6 +381,7 @@ export default function App() {
           presets,
           audioBase64: payload.audioBase64,
           audioMimeType: payload.audioMimeType,
+          fromScratch: payload.fromScratch,
         });
 
         const nextVerNum =
@@ -509,11 +511,14 @@ export default function App() {
       setViewMode(spec.recommendedView);
       void persistProjectCloud(newProject);
 
-      // If live Gemini is connected, immediately tailor the bespoke HTML POC!
+      // If live Gemini is connected, build a 100% bespoke app from scratch (lean ~120-token metadata!)
       if (isLiveGemini) {
         void runRevisionForTarget(newProject, themedBlueprint, {
-          text: `${spec.clientName} için "${spec.brief}" talebine göre bu interaktif HTML5 POC'u özelleştir (${spec.integration}, ana renk ${spec.accentHex}).`,
+          text: `${spec.clientName} için "${spec.brief}" talebine göre sıfırdan, etkileşimli tek dosyalık HTML5+CSS3+JS ${
+            spec.recommendedView === 'mobile' ? 'mobil uygulama' : 'web portalı'
+          } POC'u tasarla. Entegrasyon: ${spec.integration}. Ana marka rengi: ${spec.accentHex}. Eski şablon içeriği kullanma; tüm veri ve ekranlar ${spec.clientName} sektörüne özel olsun.`,
           inputType: 'text',
+          fromScratch: true,
         });
       }
     },

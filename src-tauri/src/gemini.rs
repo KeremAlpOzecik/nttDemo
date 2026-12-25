@@ -21,6 +21,7 @@ Kurallar:
 - <<<HTML>>> ile <<<END>>> arasına doğrudan ham HTML5+CSS3+JS kodunu yaz (markdown kod bloğu ekleme).
 - KESİNLİKLE harici CDN, harici font, harici resim veya harici script (<script src=...>, <link href=...>) kullanma; sistem fontlarını, keskin inline SVG ikonlarını ve CSS :root tema değişkenlerini kullan.
 - Tüm sekmeler, sepetler, çekmeceler, modallar, filtreler, <canvas> imza alanı, barkod tarama veya SVG QR akışları gerçekten çalışsın; gerçekçi kurumsal Türkçe veri kullan.
+- Hız ve kalite için tek dosya HTML5+CSS3+JS kodunu temiz, modüler ve ~260 satırın altında tut (gereksiz ölü CSS yazma; <15 saniyede eksiksiz interaktif sekmeler, modallar, inline SVG ve akıcı animasyonlar üret).
 - Mevcut customHtmlOverlay üzerinde revizyon isteniyorsa tüm çalışan etkileşimleri koruyarak istenen değişikliği uygula."#;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -546,6 +547,14 @@ fn prepare_model_payload(base_payload: &Value, current_model: &str) -> Value {
     model_payload
 }
 
+fn compute_attempt_timeout_secs(remaining_secs: u64, has_more: bool) -> u64 {
+    if has_more {
+        remaining_secs.max(8).min(28)
+    } else {
+        remaining_secs.max(10)
+    }
+}
+
 async fn post_gemini_with_fallback(
     client: &reqwest::Client,
     api_key: &str,
@@ -554,14 +563,21 @@ async fn post_gemini_with_fallback(
     error_prefix: &str,
 ) -> Result<(String, String), String> {
     let models = build_model_fallback_chain(requested_model)?;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(50);
     let mut last_error: Option<String> = None;
 
     for (idx, current_model) in models.iter().enumerate() {
         let url = build_endpoint_url(current_model);
+        let has_more = idx + 1 < models.len();
+        let remaining_secs = deadline
+            .saturating_duration_since(std::time::Instant::now())
+            .as_secs();
+        let attempt_secs = compute_attempt_timeout_secs(remaining_secs, has_more);
         let model_payload = prepare_model_payload(payload, current_model);
         let resp = match client
             .post(&url)
             .header("x-goog-api-key", api_key)
+            .timeout(std::time::Duration::from_secs(attempt_secs))
             .json(&model_payload)
             .send()
             .await
@@ -573,7 +589,7 @@ async fn post_gemini_with_fallback(
                     api_key,
                 );
                 last_error = Some(err_msg.clone());
-                if idx + 1 < models.len() {
+                if has_more {
                     continue;
                 }
                 return Err(err_msg);
@@ -735,6 +751,9 @@ mod tests {
         assert_eq!(g4_payload["generationConfig"]["thinkingConfig"]["thinkingLevel"], "LOW");
         let g3_payload = prepare_model_payload(&payload, "gemini-3.5-flash-lite");
         assert!(g3_payload["generationConfig"].get("thinkingConfig").is_none());
+        assert_eq!(compute_attempt_timeout_secs(49, true), 28);
+        assert_eq!(compute_attempt_timeout_secs(18, false), 18);
+        assert_eq!(compute_attempt_timeout_secs(2, false), 10);
         let last_parts = payload["contents"]
             .as_array()
             .unwrap()

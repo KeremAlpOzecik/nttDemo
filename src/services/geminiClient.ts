@@ -430,6 +430,7 @@ export async function generateBlueprintRevision(params: {
   presets: PresetCatalogEntry[];
   audioBase64?: string;
   audioMimeType?: string;
+  fromScratch?: boolean;
 }): Promise<GenerateRevisionResult> {
   const {
     prompt,
@@ -441,6 +442,7 @@ export async function generateBlueprintRevision(params: {
     presets,
     audioBase64,
     audioMimeType,
+    fromScratch = false,
   } = params;
 
   const isVoice = Boolean(audioBase64);
@@ -461,13 +463,26 @@ export async function generateBlueprintRevision(params: {
       text: m.transcript || m.content,
     }));
 
+  const blueprintForPrompt = fromScratch
+    ? {
+        appName: currentBlueprint.appName,
+        clientName: currentBlueprint.clientName,
+        sector: currentBlueprint.sector,
+        domainPreview: currentBlueprint.domainPreview,
+        recommendedView: currentBlueprint.recommendedView,
+        pocCategory: currentBlueprint.pocCategory,
+        integration: currentBlueprint.integration,
+        theme: currentBlueprint.theme,
+      }
+    : currentBlueprint;
+
   const response = await invokeGeminiGenerateBlueprint(
     {
       apiKey: apiKey.trim(),
       model: model || DEFAULT_GEMINI_MODEL,
       prompt: prompt.trim(),
-      currentBlueprintJson: JSON.stringify(currentBlueprint),
-      history: mappedHistory,
+      currentBlueprintJson: JSON.stringify(blueprintForPrompt),
+      history: fromScratch ? [] : mappedHistory,
       audioBase64,
       audioMimeType,
     },

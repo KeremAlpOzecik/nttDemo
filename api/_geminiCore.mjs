@@ -23,6 +23,7 @@ Kurallar:
 - <<<HTML>>> ile <<<END>>> arasına doğrudan ham HTML5+CSS3+JS kodunu yaz (markdown kod bloğu ekleme).
 - KESİNLİKLE harici CDN, harici font, harici resim veya harici script (<script src=...>, <link href=...>) kullanma; sistem fontlarını, keskin inline SVG ikonlarını ve CSS :root tema değişkenlerini kullan.
 - Tüm sekmeler, sepetler, çekmeceler, modallar, filtreler, <canvas> imza alanı, barkod tarama veya SVG QR akışları gerçekten çalışsın; gerçekçi kurumsal Türkçe veri kullan.
+- Hız ve kalite için tek dosya HTML5+CSS3+JS kodunu temiz, modüler ve ~260 satırın altında tut (gereksiz ölü CSS yazma; <15 saniyede eksiksiz interaktif sekmeler, modallar, inline SVG ve akıcı animasyonlar üret).
 - Mevcut customHtmlOverlay üzerinde revizyon isteniyorsa tüm çalışan etkileşimleri koruyarak istenen değişikliği uygula.`;
 
 export function validateApiKey(raw) {
@@ -127,13 +128,24 @@ export function getEnvGeminiKey(env = process.env) {
   return '';
 }
 
-async function postGeminiWithFallback({ apiKey, model, payload, timeoutMs, errorPrefix }) {
+export function computeAttemptTimeoutMs(remainingMs, hasMore) {
+  if (hasMore) {
+    return Math.min(28_000, Math.max(8_000, remainingMs));
+  }
+  return Math.max(10_000, remainingMs);
+}
+
+async function postGeminiWithFallback({ apiKey, model, payload, totalTimeoutMs = 50_000, errorPrefix }) {
   const models = buildModelFallbackChain(model);
+  const deadline = Date.now() + totalTimeoutMs;
   let lastError = null;
 
   for (let i = 0; i < models.length; i += 1) {
     const currentModel = models[i];
     const url = `${GEMINI_API_BASE}/${currentModel}:generateContent`;
+    const hasMore = i < models.length - 1;
+    const remainingMs = deadline - Date.now();
+    const attemptTimeoutMs = computeAttemptTimeoutMs(remainingMs, hasMore);
 
     // Clone generationConfig per model: only Gemini 4 models accept thinkingConfig.thinkingLevel
     const baseGenConfig = payload?.generationConfig ? { ...payload.generationConfig } : {};
@@ -153,11 +165,10 @@ async function postGeminiWithFallback({ apiKey, model, payload, timeoutMs, error
           'x-goog-api-key': apiKey,
         },
         body: JSON.stringify(modelPayload),
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: AbortSignal.timeout(attemptTimeoutMs),
       });
     } catch (err) {
       lastError = redactSecret(`${errorPrefix} (${currentModel}): ${err?.message || err}`, apiKey);
-      const hasMore = i < models.length - 1;
       if (!hasMore) {
         throw new Error(lastError);
       }
@@ -178,7 +189,6 @@ async function postGeminiWithFallback({ apiKey, model, payload, timeoutMs, error
     }
     lastError = redactSecret(`${errorPrefix} (${resp.status}, ${currentModel}): ${detail}`, apiKey);
 
-    const hasMore = i < models.length - 1;
     if (!hasMore || !isRetryableStatus(resp.status)) {
       throw new Error(lastError);
     }
@@ -439,7 +449,7 @@ export async function executeGeminiGenerate(body, serverKey = '') {
         maxOutputTokens: 16384,
       },
     },
-    timeoutMs: 45_000,
+    totalTimeoutMs: 50_000,
     errorPrefix: 'Gemini API hatası',
   });
 
@@ -475,7 +485,7 @@ export async function executeGeminiCheck(body, serverKey = '') {
       contents: [{ role: 'user', parts: [{ text: 'Yanıt olarak yalnızca: BAGLANTI_OK' }] }],
       generationConfig: { temperature: 0.0, maxOutputTokens: 16 },
     },
-    timeoutMs: 20_000,
+    totalTimeoutMs: 25_000,
     errorPrefix: 'Bağlantı reddedildi',
   });
 

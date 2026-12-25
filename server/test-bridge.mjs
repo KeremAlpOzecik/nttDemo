@@ -7,6 +7,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import {
+  computeAttemptTimeoutMs,
   extractCandidateText,
   parseGeminiEnvelope,
 } from '../api/_geminiCore.mjs';
@@ -475,6 +476,12 @@ try {
   );
   assert.equal(legacyJson.versionLabel, 'Legacy');
   assert.equal(JSON.parse(legacyJson.blueprintJson).appName, 'LegacyApp');
+
+  // Smart per-attempt timeout budget checks (50s total deadline, 28s cap with fallbacks)
+  assert.equal(computeAttemptTimeoutMs(49_500, true), 28_000);
+  assert.equal(computeAttemptTimeoutMs(20_000, true), 20_000);
+  assert.equal(computeAttemptTimeoutMs(21_500, false), 21_500);
+  assert.equal(computeAttemptTimeoutMs(3_000, false), 10_000);
 
   console.log('PASS: server/test-bridge.mjs (14/14 groups)');
 } finally {

@@ -104,6 +104,7 @@ export function NewPocModal({ open, onClose, onCreatePoc }: NewPocModalProps) {
 
   useEffect(() => {
     if (open) {
+      setIntegration('SAP S/4HANA (SD/MM/FI)');
       setIntegrationTouched(false);
     }
   }, [open]);
@@ -284,6 +285,7 @@ export function NewPocModal({ open, onClose, onCreatePoc }: NewPocModalProps) {
                 </label>
                 <select
                   value={integration}
+                  onFocus={() => setIntegrationTouched(true)}
                   onChange={(e) => {
                     setIntegrationTouched(true);
                     setIntegration(e.target.value);
