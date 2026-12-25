@@ -86,6 +86,115 @@ function isRetryableStatus(status: number): boolean {
   return status === 429 || status === 503 || status === 404;
 }
 
+/* ── Zero-dependency pure-JS ZIP writer (STORE + IEEE CRC32 + UTF-8) ── */
+const CRC32_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let k = 0; k < 8; k++) {
+      c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    }
+    table[i] = c >>> 0;
+  }
+  return table;
+})();
+
+function crc32(bytes: Uint8Array): number {
+  let c = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) {
+    c = CRC32_TABLE[(c ^ bytes[i]!) & 0xff]! ^ (c >>> 8);
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function buildZipBlob(files: Record<string, string>): Blob {
+  const enc = new TextEncoder();
+  const now = new Date();
+  const dosTime =
+    ((now.getHours() & 0x1f) << 11) |
+    ((now.getMinutes() & 0x3f) << 5) |
+    ((Math.floor(now.getSeconds() / 2) & 0x1f));
+  const dosDate =
+    (((Math.max(1980, now.getFullYear()) - 1980) & 0x7f) << 9) |
+    (((now.getMonth() + 1) & 0x0f) << 5) |
+    (now.getDate() & 0x1f);
+
+  const chunks: Uint8Array[] = [];
+  const centralEntries: Uint8Array[] = [];
+  let offset = 0;
+
+  for (const [rawPath, content] of Object.entries(files)) {
+    const cleanName = rawPath.replace(/\\/g, '/').replace(/^\/+/, '');
+    if (!cleanName || cleanName.includes('..')) continue;
+    const nameBytes = enc.encode(cleanName);
+    const dataBytes = enc.encode(content);
+    const crc = crc32(dataBytes);
+    const size = dataBytes.length;
+
+    const local = new Uint8Array(30 + nameBytes.length);
+    const lv = new DataView(local.buffer);
+    lv.setUint32(0, 0x04034b50, true); // Local file header signature
+    lv.setUint16(4, 20, true); // Version needed
+    lv.setUint16(6, 0x0800, true); // UTF-8 filename flag
+    lv.setUint16(8, 0, true); // Method: STORE
+    lv.setUint16(10, dosTime, true);
+    lv.setUint16(12, dosDate, true);
+    lv.setUint32(14, crc, true);
+    lv.setUint32(18, size, true);
+    lv.setUint32(22, size, true);
+    lv.setUint16(26, nameBytes.length, true);
+    lv.setUint16(28, 0, true);
+    local.set(nameBytes, 30);
+
+    chunks.push(local, dataBytes);
+
+    const central = new Uint8Array(46 + nameBytes.length);
+    const cv = new DataView(central.buffer);
+    cv.setUint32(0, 0x02014b50, true); // Central directory header
+    cv.setUint16(4, 20, true); // Version made by
+    cv.setUint16(6, 20, true); // Version needed
+    cv.setUint16(8, 0x0800, true); // UTF-8 flag
+    cv.setUint16(10, 0, true); // Method: STORE
+    cv.setUint16(12, dosTime, true);
+    cv.setUint16(14, dosDate, true);
+    cv.setUint32(16, crc, true);
+    cv.setUint32(20, size, true);
+    cv.setUint32(24, size, true);
+    cv.setUint16(28, nameBytes.length, true);
+    cv.setUint16(30, 0, true);
+    cv.setUint16(32, 0, true);
+    cv.setUint16(34, 0, true);
+    cv.setUint16(36, 0, true);
+    cv.setUint32(38, 0, true);
+    cv.setUint32(42, offset, true);
+    central.set(nameBytes, 46);
+    centralEntries.push(central);
+
+    offset += local.length + dataBytes.length;
+  }
+
+  const centralOffset = offset;
+  let centralSize = 0;
+  for (const c of centralEntries) {
+    chunks.push(c);
+    centralSize += c.length;
+  }
+
+  const eocd = new Uint8Array(22);
+  const ev = new DataView(eocd.buffer);
+  ev.setUint32(0, 0x06054b50, true);
+  ev.setUint16(4, 0, true);
+  ev.setUint16(6, 0, true);
+  ev.setUint16(8, centralEntries.length, true);
+  ev.setUint16(10, centralEntries.length, true);
+  ev.setUint32(12, centralSize, true);
+  ev.setUint32(16, centralOffset, true);
+  ev.setUint16(20, 0, true);
+  chunks.push(eocd);
+
+  return new Blob(chunks as BlobPart[], { type: 'application/zip' });
+}
+
 export async function detectRuntimeMode(): Promise<RuntimeMode> {
   if (isTauriEnvironment()) {
     cachedMode = 'tauri';
@@ -162,7 +271,7 @@ export async function invokeGetGeminiStatus(): Promise<GeminiStatusResponse> {
           }
         }
       } catch {
-        // No server Gemini proxy available (e.g., GitHub Pages or pure Vite dev)
+        // No server Gemini proxy available
       }
       cachedGeminiStatus = { available: false, hasServerKey: false };
       return cachedGeminiStatus;
@@ -214,38 +323,135 @@ function sanitizeJsonText(raw: string): string {
   return trimmed;
 }
 
-function normalizeGeminiPayload(
+function stripHtmlFence(raw: string): string {
+  const trimmed = raw.trim();
+  const fenced = trimmed.match(/```(?:html)?\s*([\s\S]*?)```/i);
+  if (fenced?.[1]) return fenced[1].trim();
+  return trimmed;
+}
+
+function parseGeminiEnvelope(
   rawText: string,
   fallbackBlueprintJson: string,
   usedModel?: string
 ): GeminiBlueprintResponse {
-  const cleaned = sanitizeJsonText(rawText);
-  const parsed = JSON.parse(cleaned) as Record<string, unknown>;
+  let fallbackObj: Record<string, unknown> = {};
+  try {
+    fallbackObj = JSON.parse(fallbackBlueprintJson) as Record<string, unknown>;
+  } catch {
+    fallbackObj = {};
+  }
 
-  const rawBlueprint = parsed.blueprintJson ?? parsed.blueprint;
-  const blueprintJson =
-    typeof rawBlueprint === 'string'
-      ? sanitizeJsonText(rawBlueprint)
-      : rawBlueprint
-        ? JSON.stringify(rawBlueprint)
-        : fallbackBlueprintJson;
+  // Strategy 1: <<<META>>> ... <<<HTML>>> ... <<<END>>>
+  const metaMarker = '<<<META>>>';
+  const htmlMarker = '<<<HTML>>>';
+  const endMarker = '<<<END>>>';
+  const metaIdx = rawText.indexOf(metaMarker);
+  const htmlIdx = rawText.indexOf(htmlMarker);
 
-  return {
-    assistantMessage:
-      typeof parsed.assistantMessage === 'string' && parsed.assistantMessage.trim()
-        ? parsed.assistantMessage.trim()
-        : 'İstenen değişiklikler canlı prototipe başarıyla uygulandı.',
-    transcript: typeof parsed.transcript === 'string' ? parsed.transcript.trim() : '',
-    versionLabel:
-      typeof parsed.versionLabel === 'string' && parsed.versionLabel.trim()
-        ? parsed.versionLabel.trim()
-        : 'AI Revizyonu',
-    changeTags: Array.isArray(parsed.changeTags)
-      ? parsed.changeTags.filter((x): x is string => typeof x === 'string').slice(0, 6)
-      : ['Tasarım Güncellemesi'],
-    blueprintJson,
-    usedModel,
-  };
+  if (metaIdx >= 0 && htmlIdx > metaIdx) {
+    const metaRaw = rawText.slice(metaIdx + metaMarker.length, htmlIdx).trim();
+    const afterHtml = rawText.slice(htmlIdx + htmlMarker.length);
+    const endIdx = afterHtml.indexOf(endMarker);
+    const htmlRaw = stripHtmlFence(endIdx >= 0 ? afterHtml.slice(0, endIdx) : afterHtml);
+
+    let meta: Record<string, unknown> = {};
+    try {
+      meta = JSON.parse(sanitizeJsonText(metaRaw)) as Record<string, unknown>;
+    } catch {
+      meta = {};
+    }
+
+    const mergedBlueprint = {
+      ...fallbackObj,
+      ...(typeof meta.appName === 'string' && meta.appName ? { appName: meta.appName } : {}),
+      ...(typeof meta.clientName === 'string' && meta.clientName ? { clientName: meta.clientName } : {}),
+      ...(typeof meta.tagline === 'string' ? { tagline: meta.tagline } : {}),
+      ...(typeof meta.domainPreview === 'string' && meta.domainPreview
+        ? { domainPreview: meta.domainPreview }
+        : {}),
+      ...(typeof meta.sector === 'string' && meta.sector ? { sector: meta.sector } : {}),
+      ...(meta.recommendedView === 'desktop' || meta.recommendedView === 'mobile'
+        ? { recommendedView: meta.recommendedView }
+        : {}),
+      ...(typeof meta.pocCategory === 'string' ? { pocCategory: meta.pocCategory } : {}),
+      ...(typeof meta.integration === 'string' ? { integration: meta.integration } : {}),
+      renderMode: 'sandbox',
+      customHtmlOverlay: htmlRaw,
+    };
+
+    return {
+      assistantMessage:
+        typeof meta.assistantMessage === 'string' && meta.assistantMessage.trim()
+          ? meta.assistantMessage.trim()
+          : 'Prototip güncellendi.',
+      transcript: typeof meta.transcript === 'string' ? meta.transcript.trim() : '',
+      versionLabel:
+        typeof meta.versionLabel === 'string' && meta.versionLabel.trim()
+          ? meta.versionLabel.trim()
+          : 'AI Revizyon',
+      changeTags: Array.isArray(meta.changeTags)
+        ? meta.changeTags.filter((x): x is string => typeof x === 'string').slice(0, 4)
+        : ['Güncellendi'],
+      blueprintJson: JSON.stringify(mergedBlueprint),
+      usedModel,
+    };
+  }
+
+  // Strategy 2: Legacy JSON response
+  try {
+    const cleaned = sanitizeJsonText(rawText);
+    const parsed = JSON.parse(cleaned) as Record<string, unknown>;
+    const rawBlueprint = parsed.blueprintJson ?? parsed.blueprint;
+    const blueprintJson =
+      typeof rawBlueprint === 'string'
+        ? sanitizeJsonText(rawBlueprint)
+        : rawBlueprint
+          ? JSON.stringify(rawBlueprint)
+          : fallbackBlueprintJson;
+
+    return {
+      assistantMessage:
+        typeof parsed.assistantMessage === 'string' && parsed.assistantMessage.trim()
+          ? parsed.assistantMessage.trim()
+          : 'Prototip güncellendi.',
+      transcript: typeof parsed.transcript === 'string' ? parsed.transcript.trim() : '',
+      versionLabel:
+        typeof parsed.versionLabel === 'string' && parsed.versionLabel.trim()
+          ? parsed.versionLabel.trim()
+          : 'AI Revizyon',
+      changeTags: Array.isArray(parsed.changeTags)
+        ? parsed.changeTags.filter((x): x is string => typeof x === 'string').slice(0, 6)
+        : ['Güncellendi'],
+      blueprintJson,
+      usedModel,
+    };
+  } catch {
+    // Strategy 3: Raw HTML document fallback
+    const doctypeIdx = rawText.search(/<!doctype\s+html/i);
+    const htmlTagIdx = rawText.search(/<html[\s>]/i);
+    const startIdx = doctypeIdx >= 0 ? doctypeIdx : htmlTagIdx;
+    if (startIdx >= 0) {
+      const endTagIdx = rawText.toLowerCase().lastIndexOf('</html>');
+      const extractedHtml =
+        endTagIdx > startIdx
+          ? rawText.slice(startIdx, endTagIdx + 7)
+          : stripHtmlFence(rawText.slice(startIdx));
+      return {
+        assistantMessage: 'Prototip güncellendi.',
+        transcript: '',
+        versionLabel: 'AI HTML',
+        changeTags: ['Güncellendi'],
+        blueprintJson: JSON.stringify({
+          ...fallbackObj,
+          renderMode: 'sandbox',
+          customHtmlOverlay: extractedHtml,
+        }),
+        usedModel,
+      };
+    }
+    throw new Error('Gemini yanıtından geçerli bir prototip ayıklanamadı.');
+  }
 }
 
 export async function invokeGeminiGenerateBlueprint(
@@ -267,7 +473,6 @@ export async function invokeGeminiGenerateBlueprint(
     }
   }
 
-  // Prefer server Gemini proxy on both local-bridge AND Vercel hosted deployments
   const status = await invokeGetGeminiStatus();
   if (mode === 'local-bridge' || (status.available && (status.hasServerKey || request.apiKey.trim()))) {
     return bridgeJson<GeminiBlueprintResponse>('/api/gemini', {
@@ -279,7 +484,7 @@ export async function invokeGeminiGenerateBlueprint(
     });
   }
 
-  // Tier 3: Pure browser direct fetch with automatic fallback chain (429/503/404 only)
+  // Tier 3: Pure browser direct fetch with thinking-part filter + fallback chain
   const apiKey = request.apiKey.trim();
   if (!apiKey) {
     throw new Error('Geçerli bir Gemini API anahtarı girin.');
@@ -303,13 +508,11 @@ export async function invokeGeminiGenerateBlueprint(
 
   parts.push({
     text: [
-      historyText ? `SON KONUŞMA GEÇMİŞİ:\n${historyText}\n` : '',
-      `MEVCUT APP BLUEPRINT JSON:\n${request.currentBlueprintJson}\n`,
+      historyText ? `SON KONUŞMA:\n${historyText}\n` : '',
+      `MEVCUT BLUEPRINT:\n${request.currentBlueprintJson}\n`,
       request.audioBase64
-        ? `KULLANICI SESLİ TALİMATI (ses kaydını dikkatle dinle, transcript alanına yaz ve uygula). Ek metin notu: "${
-            request.prompt || '(sadece sesli komut)'
-          }"`
-        : `KULLANICI TALİMATI:\n${request.prompt}`,
+        ? `SESLİ TALİMAT (transcript alanına yaz ve uygula). Ek not: "${request.prompt || '(yok)'}"`
+        : `TALİMAT:\n${request.prompt}`,
     ]
       .filter(Boolean)
       .join('\n'),
@@ -326,9 +529,8 @@ export async function invokeGeminiGenerateBlueprint(
       },
     ],
     generationConfig: {
-      temperature: 0.45,
-      maxOutputTokens: 16384,
-      responseMimeType: 'application/json',
+      temperature: 0.55,
+      maxOutputTokens: 32768,
     },
   };
 
@@ -353,15 +555,18 @@ export async function invokeGeminiGenerateBlueprint(
     if (res.ok) {
       const data = (await res.json()) as {
         candidates?: Array<{
-          content?: { parts?: Array<{ text?: string }> };
+          content?: { parts?: Array<{ text?: string; thought?: boolean }> };
         }>;
       };
       const candidateText =
-        data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('\n') ?? '';
+        data.candidates?.[0]?.content?.parts
+          ?.filter((p) => !p?.thought && typeof p?.text === 'string')
+          .map((p) => p.text ?? '')
+          .join('\n') ?? '';
       if (!candidateText.trim()) {
         throw new Error('Gemini API boş yanıt döndürdü.');
       }
-      return normalizeGeminiPayload(candidateText, request.currentBlueprintJson, model);
+      return parseGeminiEnvelope(candidateText, request.currentBlueprintJson, model);
     }
 
     const errText = redactSecret(await res.text().catch(() => ''), apiKey);
@@ -449,28 +654,22 @@ export async function invokeExportWebApp(
     });
   }
 
-  const entries = Object.entries(request.files);
-  const bundlePayload = {
-    projectSlug: request.projectSlug,
-    exportedAt: new Date().toISOString(),
-    files: request.files,
-  };
-
-  const blob = new Blob([JSON.stringify(bundlePayload, null, 2)], {
-    type: 'application/json;charset=utf-8',
-  });
-  const url = URL.createObjectURL(blob);
+  // Tier 3: Real extractable ZIP download in browser/cloud mode
+  const fileCount = Object.keys(request.files).length;
+  const zipBlob = buildZipBlob(request.files);
+  const zipName = `${request.projectSlug}-web-app.zip`;
+  const url = URL.createObjectURL(zipBlob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `${request.projectSlug}-web-app-bundle.json`;
+  a.download = zipName;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
 
   return {
-    outputPath: `Tarayıcı İndirilenler / ${request.projectSlug}-web-app-bundle.json`,
-    filesWritten: entries.length,
+    outputPath: zipName,
+    filesWritten: fileCount,
   };
 }
 

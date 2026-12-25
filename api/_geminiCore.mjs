@@ -8,38 +8,22 @@ export const RETRYABLE_HTTP_STATUSES = new Set([429, 503, 404]);
 export const MAX_GEMINI_BODY_BYTES = 12 * 1024 * 1024; // 12 MB (supports audio + blueprint JSON)
 
 export const SYSTEM_INSTRUCTION_TR = `Sen PitchForge Studio'nun canlı müşteri sunumları için özel (bespoke) kurumsal web ve mobil POC üreten uzman AI Çözüm Mimarı ve Ön Yüz Mühendisisin.
-Görevin: Kullanıcının Türkçe metin veya sesli talebini analiz edip mevcut AppBlueprint JSON'unu güncellemek ve YALNIZCA geçerli bir JSON nesnesi döndürmektir.
+Görevin: Kullanıcının Türkçe metin veya sesli talebini analiz edip mevcut prototipi güncellemek ve YALNIZCA aşağıdaki ayırıcılı (delimited) formatta yanıt vermektir. HTML kodunu ASLA JSON string içine kaçış karakterleriyle (escape) gömme!
 
-Döndürmen gereken JSON formatı:
-{
-  "assistantMessage": "En fazla 12 kelimelik, doğrudan ve profesyonel Türkçe özet.",
-  "transcript": "Sesli girdi varsa kullanıcının söylediklerinin Türkçe metni, yoksa null.",
-  "versionLabel": "Kısa sürüm etiketi (ör. Azercell Mor Tema, Bloke Onay Eklendi)",
-  "changeTags": ["En fazla 3 kısa etiket"],
-  "blueprint": {
-    "appName": "...",
-    "clientName": "...",
-    "tagline": "...",
-    "domainPreview": "...",
-    "sector": "...",
-    "recommendedView": "desktop veya mobile",
-    "pocCategory": "sap-portal | field-mobile | consumer-mobile | custom",
-    "integration": "Ör. SAP S/4HANA · SD/MM/FI",
-    "renderMode": "sandbox",
-    "customHtmlOverlay": "<!DOCTYPE html>...eksiksiz, tek dosya interaktif HTML5+CSS3+JS prototip...",
-    "theme": { ... },
-    "pages": [ ... ],
-    "animationStyle": "smooth",
-    "featuresSummary": [ ... ]
-  }
-}
+Yanıt formatı (harfiyen uy):
+<<<META>>>
+{"assistantMessage":"<=12 kelime Türkçe özet","transcript":null,"versionLabel":"Kısa sürüm","changeTags":["Etiket1","Etiket2"],"appName":"...","clientName":"...","tagline":"...","domainPreview":"...","sector":"...","recommendedView":"desktop","pocCategory":"sap-portal","integration":"SAP S/4HANA · SD/MM/FI"}
+<<<HTML>>>
+<!DOCTYPE html>
+<html lang="tr">...eksiksiz, kendi kendine yeten interaktif HTML5+CSS3+JS...</html>
+<<<END>>>
 
-Kalite ve güvenlik kuralları:
-- renderMode: "sandbox" ve customHtmlOverlay ile ajans kalitesinde, %100 kendi kendine yeten interaktif HTML5+CSS3+JS uygulaması üret.
+Kurallar:
+- <<<META>>> bloğu tek satır veya kompakt geçerli bir JSON nesnesi olmalı (recommendedView: "desktop" veya "mobile"; pocCategory: "sap-portal" | "field-mobile" | "consumer-mobile" | "custom"; sesli girdi varsa transcript alanına Türkçe metni yaz, yoksa null).
+- <<<HTML>>> ile <<<END>>> arasına doğrudan ham HTML5+CSS3+JS kodunu yaz (markdown kod bloğu ekleme).
 - KESİNLİKLE harici CDN, harici font, harici resim veya harici script (<script src=...>, <link href=...>) kullanma; sistem fontlarını, keskin inline SVG ikonlarını ve CSS :root tema değişkenlerini kullan.
 - Tüm sekmeler, sepetler, çekmeceler, modallar, filtreler, <canvas> imza alanı, barkod tarama veya SVG QR akışları gerçekten çalışsın; gerçekçi kurumsal Türkçe veri kullan.
-- Mevcut customHtmlOverlay üzerinde revizyon isteniyorsa tüm çalışan etkileşimleri koruyarak istenen değişikliği uygula.
-- Markdown kod bloğu veya JSON dışı metin ekleme; doğrudan saf JSON döndür.`;
+- Mevcut customHtmlOverlay üzerinde revizyon isteniyorsa tüm çalışan etkileşimleri koruyarak istenen değişikliği uygula.`;
 
 export function validateApiKey(raw) {
   const key = typeof raw === 'string' ? raw.trim() : '';
@@ -189,6 +173,197 @@ async function postGeminiWithFallback({ apiKey, model, payload, timeoutMs, error
   throw new Error(lastError || `${errorPrefix}: Tüm modeller başarısız oldu.`);
 }
 
+/**
+ * Extracts non-thinking text parts from a Gemini generateContent response.
+ * Gemini 4 models may emit parts with `{ thought: true, text: "..." }`.
+ */
+export function extractCandidateText(data) {
+  const parts = data?.candidates?.[0]?.content?.parts;
+  return Array.isArray(parts)
+    ? parts
+        .filter((p) => !p?.thought && typeof p?.text === 'string')
+        .map((p) => p.text)
+        .join('\n')
+    : '';
+}
+
+function stripHtmlCodeFence(raw) {
+  const trimmed = String(raw || '').trim();
+  const match = trimmed.match(/^```(?:html|htm)?\s*\r?\n([\s\S]*?)\r?\n?```$/i);
+  return match ? match[1].trim() : trimmed;
+}
+
+function extractRawHtmlDocument(raw) {
+  const text = String(raw || '');
+  const doctypeIdx = text.search(/<!doctype\s+html/i);
+  const htmlIdx = text.search(/<html[\s>]/i);
+  const start = doctypeIdx !== -1 ? doctypeIdx : htmlIdx;
+  if (start === -1) return null;
+  const sliced = text.slice(start);
+  const endTagMatch = /<\/html\s*>/i.exec(sliced);
+  if (endTagMatch) {
+    return sliced.slice(0, endTagMatch.index + endTagMatch[0].length).trim();
+  }
+  return sliced.trim();
+}
+
+function parseBaseBlueprint(currentBlueprintJson) {
+  if (!currentBlueprintJson) return {};
+  if (typeof currentBlueprintJson === 'object' && !Array.isArray(currentBlueprintJson)) {
+    return { ...currentBlueprintJson };
+  }
+  try {
+    const parsed = JSON.parse(String(currentBlueprintJson));
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function normalizeChangeTags(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((t) => typeof t === 'string' && t.trim())
+    .map((t) => t.trim())
+    .slice(0, 6);
+}
+
+/**
+ * Resiliently parses Gemini output into `{ assistantMessage, transcript, versionLabel, changeTags, blueprintJson }`:
+ * 1) Delimited `<<<META>>> ... <<<HTML>>> ... <<<END>>>` envelope (zero JSON-escaping risk for HTML).
+ * 2) Legacy JSON payload via `extractJsonObject`.
+ * 3) Raw `<!DOCTYPE html>` / `<html>` fallback with synthesized metadata.
+ */
+export function parseGeminiEnvelope(rawText, currentBlueprintJson = '{}') {
+  const text = typeof rawText === 'string' ? rawText.trim() : '';
+  if (!text) {
+    throw new Error('Gemini boş yanıt döndürdü.');
+  }
+
+  // Tier 1: <<<META>>> ... <<<HTML>>> ... (optional <<<END>>>)
+  const metaMarker = '<<<META>>>';
+  const htmlMarker = '<<<HTML>>>';
+  const endMarker = '<<<END>>>';
+  const metaIdx = text.indexOf(metaMarker);
+  const htmlIdx = text.indexOf(htmlMarker);
+
+  if (metaIdx !== -1 && htmlIdx !== -1 && htmlIdx > metaIdx) {
+    const metaRaw = text.slice(metaIdx + metaMarker.length, htmlIdx).trim();
+    const afterHtml = text.slice(htmlIdx + htmlMarker.length);
+    const endIdx = afterHtml.indexOf(endMarker);
+    const htmlRaw = endIdx !== -1 ? afterHtml.slice(0, endIdx) : afterHtml;
+    const html = stripHtmlCodeFence(htmlRaw);
+
+    let meta = {};
+    if (metaRaw) {
+      try {
+        meta = JSON.parse(extractJsonObject(metaRaw));
+      } catch {
+        meta = {};
+      }
+    }
+
+    const baseBlueprint = parseBaseBlueprint(currentBlueprintJson);
+    const mergedBlueprint = { ...baseBlueprint };
+    for (const field of [
+      'appName',
+      'clientName',
+      'tagline',
+      'domainPreview',
+      'sector',
+      'recommendedView',
+      'pocCategory',
+      'integration',
+    ]) {
+      if (typeof meta[field] === 'string' && meta[field].trim()) {
+        mergedBlueprint[field] = meta[field].trim();
+      }
+    }
+    if (meta.theme && typeof meta.theme === 'object' && !Array.isArray(meta.theme)) {
+      mergedBlueprint.theme = { ...(baseBlueprint.theme || {}), ...meta.theme };
+    }
+    if (Array.isArray(meta.featuresSummary)) {
+      mergedBlueprint.featuresSummary = meta.featuresSummary;
+    }
+    mergedBlueprint.renderMode = 'sandbox';
+    if (html) {
+      mergedBlueprint.customHtmlOverlay = html;
+    }
+
+    return {
+      assistantMessage:
+        typeof meta.assistantMessage === 'string' && meta.assistantMessage.trim()
+          ? meta.assistantMessage.trim()
+          : 'Prototip güncellendi.',
+      transcript:
+        typeof meta.transcript === 'string' && meta.transcript.trim()
+          ? meta.transcript.trim()
+          : null,
+      versionLabel:
+        typeof meta.versionLabel === 'string' && meta.versionLabel.trim()
+          ? meta.versionLabel.trim()
+          : 'AI Revizyonu',
+      changeTags: normalizeChangeTags(meta.changeTags),
+      blueprintJson: JSON.stringify(mergedBlueprint),
+    };
+  }
+
+  // Tier 2: Legacy JSON format
+  try {
+    const parsed = JSON.parse(extractJsonObject(text));
+    const assistantMessage =
+      typeof parsed.assistantMessage === 'string' && parsed.assistantMessage.trim()
+        ? parsed.assistantMessage.trim()
+        : 'Prototip güncellendi.';
+    const transcript =
+      typeof parsed.transcript === 'string' && parsed.transcript.trim()
+        ? parsed.transcript.trim()
+        : null;
+    const versionLabel =
+      typeof parsed.versionLabel === 'string' && parsed.versionLabel.trim()
+        ? parsed.versionLabel.trim()
+        : 'AI Revizyonu';
+    const changeTags = normalizeChangeTags(parsed.changeTags);
+
+    let blueprintJson;
+    if (parsed.blueprint && typeof parsed.blueprint === 'object' && !Array.isArray(parsed.blueprint)) {
+      blueprintJson = JSON.stringify(parsed.blueprint);
+    } else if (typeof parsed.blueprint === 'string') {
+      blueprintJson = extractJsonObject(parsed.blueprint);
+    } else if (typeof parsed.blueprintJson === 'string') {
+      blueprintJson = extractJsonObject(parsed.blueprintJson);
+    } else if (parsed.pages && parsed.theme) {
+      blueprintJson = JSON.stringify(parsed);
+    } else {
+      throw new Error('Blueprint missing');
+    }
+
+    return { assistantMessage, transcript, versionLabel, changeTags, blueprintJson };
+  } catch {
+    // Fall through to Tier 3 raw HTML check
+  }
+
+  // Tier 3: Raw HTML document fallback without META envelope
+  const rawHtml = extractRawHtmlDocument(stripHtmlCodeFence(text));
+  if (rawHtml) {
+    const baseBlueprint = parseBaseBlueprint(currentBlueprintJson);
+    const mergedBlueprint = {
+      ...baseBlueprint,
+      renderMode: 'sandbox',
+      customHtmlOverlay: rawHtml,
+    };
+    return {
+      assistantMessage: 'İnteraktif prototip güncellendi.',
+      transcript: null,
+      versionLabel: 'AI Revizyonu',
+      changeTags: ['HTML POC'],
+      blueprintJson: JSON.stringify(mergedBlueprint),
+    };
+  }
+
+  throw new Error('Gemini yanıtından geçerli bir prototip ayıklanamadı.');
+}
+
 export async function executeGeminiGenerate(body, serverKey = '') {
   const rawKey = typeof body?.apiKey === 'string' && body.apiKey.trim()
     ? body.apiKey
@@ -236,9 +411,8 @@ export async function executeGeminiGenerate(body, serverKey = '') {
       systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION_TR }] },
       contents,
       generationConfig: {
-        responseMimeType: 'application/json',
         temperature: 0.55,
-        maxOutputTokens: 16384,
+        maxOutputTokens: 32768,
       },
     },
     timeoutMs: 90_000,
@@ -252,47 +426,15 @@ export async function executeGeminiGenerate(body, serverKey = '') {
     throw new Error(redactSecret(`Gemini JSON yanıt hatası: ${err?.message || err}`, apiKey));
   }
 
-  const parts = data?.candidates?.[0]?.content?.parts;
-  const rawText = Array.isArray(parts)
-    ? parts.map((p) => (typeof p?.text === 'string' ? p.text : '')).join('\n')
-    : '';
+  const rawText = extractCandidateText(data);
   if (!rawText.trim()) {
     const reason = data?.promptFeedback?.blockReason;
     if (reason) throw new Error(`Gemini isteği engellendi: ${reason}`);
     throw new Error('Gemini yanıtında metin içeriği bulunamadı.');
   }
 
-  const parsed = JSON.parse(extractJsonObject(rawText));
-  const assistantMessage =
-    typeof parsed.assistantMessage === 'string'
-      ? parsed.assistantMessage
-      : 'Prototip güncellendi.';
-  const transcript =
-    typeof parsed.transcript === 'string' && parsed.transcript.trim()
-      ? parsed.transcript.trim()
-      : null;
-  const versionLabel =
-    typeof parsed.versionLabel === 'string' && parsed.versionLabel.trim()
-      ? parsed.versionLabel.trim()
-      : 'AI Revizyonu';
-  const changeTags = Array.isArray(parsed.changeTags)
-    ? parsed.changeTags.filter((t) => typeof t === 'string' && t.trim()).map((t) => t.trim()).slice(0, 6)
-    : [];
-
-  let blueprintJson;
-  if (parsed.blueprint && typeof parsed.blueprint === 'object' && !Array.isArray(parsed.blueprint)) {
-    blueprintJson = JSON.stringify(parsed.blueprint);
-  } else if (typeof parsed.blueprint === 'string') {
-    blueprintJson = extractJsonObject(parsed.blueprint);
-  } else if (typeof parsed.blueprintJson === 'string') {
-    blueprintJson = extractJsonObject(parsed.blueprintJson);
-  } else if (parsed.pages && parsed.theme) {
-    blueprintJson = JSON.stringify(parsed);
-  } else {
-    throw new Error('Gemini yanıtında blueprint alanı bulunamadı.');
-  }
-
-  return { assistantMessage, transcript, versionLabel, changeTags, blueprintJson, usedModel };
+  const parsedEnvelope = parseGeminiEnvelope(rawText, body?.currentBlueprintJson);
+  return { ...parsedEnvelope, usedModel };
 }
 
 export async function executeGeminiCheck(body, serverKey = '') {

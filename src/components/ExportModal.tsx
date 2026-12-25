@@ -192,8 +192,13 @@ export function ExportModal({
   const activeLines = useMemo(() => activeContent.split('\n'), [activeContent]);
   const supportsDiskExport = runtimeMode === 'tauri' || runtimeMode === 'local-bridge';
 
-  const devCmd = `Set-Location "${targetDir}\\${slugify(projectSlug)}"; npm.cmd install; npm.cmd run dev`;
-  const deployCmd = `npm.cmd run build; npx.cmd firebase deploy`;
+  const slug = slugify(projectSlug);
+  const devCmd = supportsDiskExport
+    ? `Set-Location "${targetDir}\\${slug}"; npm.cmd install; npm.cmd run dev`
+    : `unzip ${slug}-web-app.zip -d ${slug} && cd ${slug} && npm install && npm run dev`;
+  const deployCmd = supportsDiskExport
+    ? `npm.cmd run build; npx.cmd firebase deploy`
+    : `npm run build && npx firebase deploy`;
 
   return (
     <AnimatePresence>
@@ -234,16 +239,18 @@ export function ExportModal({
 
             {/* Target Controls */}
             <div className="shrink-0 px-5 py-3 bg-[#0e0e10] border-b border-white/[0.08] grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end">
-              <div className="md:col-span-5">
-                <label className="block text-[10.5px] text-zinc-500 mb-1">Hedef Klasör</label>
-                <input
-                  type="text"
-                  value={targetDir}
-                  onChange={(e) => setTargetDir(e.target.value)}
-                  className="w-full px-3 py-1.5 rounded-lg bg-[#09090b] border border-white/[0.1] text-xs font-mono text-zinc-100 focus:outline-none focus:border-white/30"
-                />
-              </div>
-              <div className="md:col-span-4">
+              {supportsDiskExport && (
+                <div className="md:col-span-5">
+                  <label className="block text-[10.5px] text-zinc-500 mb-1">Hedef Klasör</label>
+                  <input
+                    type="text"
+                    value={targetDir}
+                    onChange={(e) => setTargetDir(e.target.value)}
+                    className="w-full px-3 py-1.5 rounded-lg bg-[#09090b] border border-white/[0.1] text-xs font-mono text-zinc-100 focus:outline-none focus:border-white/30"
+                  />
+                </div>
+              )}
+              <div className={supportsDiskExport ? 'md:col-span-4' : 'md:col-span-9'}>
                 <label className="block text-[10.5px] text-zinc-500 mb-1">Proje Klasörü</label>
                 <input
                   type="text"
@@ -260,7 +267,7 @@ export function ExportModal({
                   className="w-full h-[30px] px-3 rounded-lg bg-white hover:bg-zinc-200 disabled:opacity-50 text-zinc-950 font-semibold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
                 >
                   {exporting && <Loader2 className="w-3 h-3 animate-spin" />}
-                  <span>{supportsDiskExport ? 'Diske Üret' : 'Paketi İndir'}</span>
+                  <span>{supportsDiskExport ? 'Diske Üret' : 'ZIP İndir'}</span>
                 </button>
               </div>
             </div>
@@ -355,11 +362,19 @@ export function ExportModal({
               </div>
             </div>
 
-            {/* PowerShell 5.1 Commands */}
+            {/* Quick Run Commands */}
             <div className="shrink-0 px-5 pb-4 grid grid-cols-1 md:grid-cols-2 gap-2.5">
               {[
-                { id: 'dev', label: 'PowerShell · Çalıştır', cmd: devCmd },
-                { id: 'deploy', label: 'PowerShell · Firebase', cmd: deployCmd },
+                {
+                  id: 'dev',
+                  label: supportsDiskExport ? 'PowerShell · Çalıştır' : 'ZIP Çıkar & Çalıştır',
+                  cmd: devCmd,
+                },
+                {
+                  id: 'deploy',
+                  label: supportsDiskExport ? 'PowerShell · Firebase' : 'Firebase Yayınla',
+                  cmd: deployCmd,
+                },
               ].map((item) => (
                 <div
                   key={item.id}

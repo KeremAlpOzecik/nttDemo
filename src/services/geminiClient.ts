@@ -8,38 +8,20 @@ import type {
 import { DEFAULT_GEMINI_MODEL, invokeGeminiGenerateBlueprint } from './tauriBridge';
 
 export const GEMINI_SYSTEM_PROMPT = `Sen PitchForge Studio'nun kıdemli Kurumsal Çözüm Mimarı ve Arayüz Tasarımcısısın.
-Görevin: Müşteri için 100% kendi içinde çalışan, ajans kalitesinde, etkileşimli bir HTML5+CSS3+JS prototipi ("renderMode": "sandbox", "customHtmlOverlay": "<!DOCTYPE html>...") üretmek veya mevcut HTML prototipini revize etmektir.
+Görevin: Müşteri için %100 kendi içinde çalışan, ajans kalitesinde, etkileşimli bir HTML5+CSS3+JS prototipi üretmek veya mevcut HTML prototipini revize etmektir.
 
-DÖNDÜRÜLECEK JSON:
-{
-  "assistantMessage": "En fazla 12 kelimelik, tek cümlelik, dolgusuz net Türkçe özet.",
-  "transcript": "Ses kaydı varsa Türkçe döküm, yoksa boş string",
-  "versionLabel": "2-3 kelimelik kısa etiket (ör: 'Mor Tema')",
-  "changeTags": ["En fazla 3 kısa etiket"],
-  "blueprint": {
-    "appName": "...",
-    "clientName": "...",
-    "tagline": "...",
-    "domainPreview": "...",
-    "sector": "...",
-    "recommendedView": "desktop | mobile",
-    "pocCategory": "sap-portal | field-mobile | consumer-mobile | custom",
-    "integration": "SAP S/4HANA · SD/MM/FI | SAP CS / MM | Bağımsız / REST",
-    "renderMode": "sandbox",
-    "customHtmlOverlay": "<!DOCTYPE html><html lang='tr'>...</html>",
-    "theme": { "primary": "#...", "secondary": "#...", "accent": "#...", "background": "#...", "surface": "#...", "text": "#...", "mode": "light | dark", "borderRadius": "xl" },
-    "pages": [ ...mevcut pages dizisini koru... ],
-    "animationStyle": "smooth",
-    "featuresSummary": [ ... ]
-  }
-}
+YANIT FORMATI (HTML'i ASLA JSON içine gömme, tam olarak bu ayraçları kullan):
+<<<META>>>
+{"assistantMessage":"En fazla 12 kelimelik net Türkçe özet","transcript":"","versionLabel":"2-3 kelimelik sürüm","changeTags":["Etiket1","Etiket2"],"appName":"...","clientName":"...","tagline":"...","domainPreview":"...","sector":"...","recommendedView":"desktop veya mobile","pocCategory":"sap-portal | field-mobile | consumer-mobile | custom","integration":"..."}
+<<<HTML>>>
+<!DOCTYPE html>
+<html lang="tr">...eksiksiz, kendi kendine yeten interaktif HTML5+CSS3+JS...</html>
+<<<END>>>
 
 KURALLAR:
-1. ASLA markdown fence veya JSON dışı metin ekleme.
-2. customHtmlOverlay içinde KESİNLİKLE harici CDN, Google Fonts, dış script, Tailwind CDN veya dış resim URL'i KULLANMA. Yalnızca system font stack, inline SVG ikonlar, saf CSS3 (:root değişkenleri, tabular-nums, responsive flex/grid) ve vanilla JS kullan.
-3. Mevcut customHtmlOverlay revize ediliyorsa tüm mevcut sekmeleri, sepet/modal/drawer/imza/QR etkileşimlerini ve verileri koru; yalnızca istenen değişikliği (tema, renk, yeni bölüm, yeni kampanya, oran, metin vb.) kusursuzca uygula.
-4. Tüm metinler doğal, kurumsal, gerçekçi Türkçe olsun; sahte dolgu cümlesi yazma.
-5. JS tarafında null-safe kod yaz; konsol hatası bırakma.`;
+1. ASLA dış CDN, Google Fonts, dış script, Tailwind CDN veya dış resim URL'i KULLANMA. Yalnızca system font stack, inline SVG ikonlar, saf CSS3 (:root değişkenleri, tabular-nums, responsive flex/grid) ve vanilla JS kullan.
+2. Mevcut customHtmlOverlay revize ediliyorsa tüm sekmeleri, sepet/modal/drawer/imza/QR etkileşimlerini ve verileri koru; yalnızca istenen değişikliği kusursuzca uygula.
+3. Tüm metinler doğal, kurumsal Türkçe olsun; konsol hatası bırakma.`;
 
 export interface GenerateRevisionResult {
   assistantMessage: string;

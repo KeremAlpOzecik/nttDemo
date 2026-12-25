@@ -63,12 +63,50 @@ const INTEGRATIONS = [
   'Bağımsız / REST',
 ];
 
+function hexToRgba(hex: string, alpha: number): string {
+  const clean = hex.replace('#', '').trim();
+  const full =
+    clean.length === 3
+      ? clean
+          .split('')
+          .map((c) => c + c)
+          .join('')
+      : clean.slice(0, 6);
+  const n = Number.parseInt(full, 16);
+  if (!Number.isFinite(n)) return `rgba(0, 112, 242, ${alpha})`;
+  const r = (n >> 16) & 255;
+  const g = (n >> 8) & 255;
+  const b = n & 255;
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+function slugifyDomain(name: string): string {
+  return (
+    name
+      .toLocaleLowerCase('tr-TR')
+      .replace(/ı/g, 'i')
+      .replace(/ğ/g, 'g')
+      .replace(/ü/g, 'u')
+      .replace(/ş/g, 's')
+      .replace(/ö/g, 'o')
+      .replace(/ç/g, 'c')
+      .replace(/[^a-z0-9]+/g, '') || 'musteri'
+  );
+}
+
 export function NewPocModal({ open, onClose, onCreatePoc }: NewPocModalProps) {
   const [pocCategory, setPocCategory] = useState<NewPocSpec['pocCategory']>('sap-portal');
   const [clientName, setClientName] = useState('');
   const [brief, setBrief] = useState('');
   const [accentHex, setAccentHex] = useState('#0070f2');
   const [integration, setIntegration] = useState('SAP S/4HANA (SD/MM/FI)');
+  const [integrationTouched, setIntegrationTouched] = useState(false);
+
+  useEffect(() => {
+    if (open) {
+      setIntegrationTouched(false);
+    }
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -84,7 +122,9 @@ export function NewPocModal({ open, onClose, onCreatePoc }: NewPocModalProps) {
 
   const handleSelectType = (type: (typeof POC_TYPES)[number]) => {
     setPocCategory(type.id);
-    setIntegration(type.defaultIntegration);
+    if (!integrationTouched) {
+      setIntegration(type.defaultIntegration);
+    }
     if (type.id === 'field-mobile' && accentHex === '#0070f2') setAccentHex('#e20015');
     if (type.id === 'consumer-mobile' && (accentHex === '#0070f2' || accentHex === '#e20015')) {
       setAccentHex('#c88a4b');
@@ -244,7 +284,10 @@ export function NewPocModal({ open, onClose, onCreatePoc }: NewPocModalProps) {
                 </label>
                 <select
                   value={integration}
-                  onChange={(e) => setIntegration(e.target.value)}
+                  onChange={(e) => {
+                    setIntegrationTouched(true);
+                    setIntegration(e.target.value);
+                  }}
                   className="w-full px-3 py-2 rounded-lg bg-[#09090b] border border-white/[0.1] text-xs text-zinc-100 focus:outline-none focus:border-white/30"
                 >
                   {INTEGRATIONS.map((intg) => (
@@ -296,6 +339,17 @@ export function buildThemedPocBlueprint(
   cloned.recommendedView = spec.recommendedView;
   cloned.pocCategory = spec.pocCategory;
   cloned.integration = spec.integration;
+  const slug = slugifyDomain(spec.clientName);
+  const sub =
+    spec.pocCategory === 'sap-portal'
+      ? 'portal'
+      : spec.pocCategory === 'field-mobile'
+        ? 'saha'
+        : 'app';
+  const nextDomain = `${sub}.${slug}.com.tr`;
+  const primarySoft = hexToRgba(spec.accentHex, 0.12);
+
+  cloned.domainPreview = nextDomain;
   cloned.theme.primary = spec.accentHex;
   cloned.theme.accent = spec.accentHex;
 
@@ -307,7 +361,9 @@ export function buildThemedPocBlueprint(
       .replace(/Bosch \/ BSH/g, spec.clientName)
       .replace(/Bosch Servis/g, `${spec.clientName} Servis`)
       .replace(/Gloria Jean's/g, spec.clientName)
-      .replace(/(--(?:accent|primary|brand)\s*:\s*)#[0-9a-fA-F]{3,8}/g, `$1${spec.accentHex}`)
+      .replace(/saha\.bshservis\.com\.tr|bayi\.anadoluboru\.com\.tr|app\.gloriajeans\.com\.tr/g, nextDomain)
+      .replace(/(--(?:accent|primary|brand|sap-blue|red)\s*:\s*)#[0-9a-fA-F]{3,8}/g, `$1${spec.accentHex}`)
+      .replace(/(--(?:accent|primary|brand)-soft\s*:\s*)rgba\([^)]+\)/g, `$1${primarySoft}`)
       .replace(/SAP S\/4HANA\s*·\s*SD\/MM\/FI/g, spec.integration);
     cloned.customHtmlOverlay = html;
   }

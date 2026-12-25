@@ -6,38 +6,22 @@ const DEFAULT_GEMINI_MODEL: &str = "gemini-4-neon";
 const FALLBACK_MODELS: &[&str] = &["gemini-4-helium", "gemini-2.5-flash"];
 
 const SYSTEM_INSTRUCTION_TR: &str = r#"Sen PitchForge Studio'nun canlı müşteri sunumları için özel (bespoke) kurumsal web ve mobil POC üreten uzman AI Çözüm Mimarı ve Ön Yüz Mühendisisin.
-Görevin: Kullanıcının Türkçe metin veya sesli talebini analiz edip mevcut AppBlueprint JSON'unu güncellemek ve YALNIZCA geçerli bir JSON nesnesi döndürmektir.
+Görevin: Kullanıcının Türkçe metin veya sesli talebini analiz edip mevcut prototipi güncellemek ve YALNIZCA aşağıdaki ayırıcılı (delimited) formatta yanıt vermektir. HTML kodunu ASLA JSON string içine kaçış karakterleriyle (escape) gömme!
 
-Döndürmen gereken JSON formatı:
-{
-  "assistantMessage": "En fazla 12 kelimelik, doğrudan ve profesyonel Türkçe özet.",
-  "transcript": "Sesli girdi varsa kullanıcının söylediklerinin Türkçe metni, yoksa null.",
-  "versionLabel": "Kısa sürüm etiketi (ör. Azercell Mor Tema, Bloke Onay Eklendi)",
-  "changeTags": ["En fazla 3 kısa etiket"],
-  "blueprint": {
-    "appName": "...",
-    "clientName": "...",
-    "tagline": "...",
-    "domainPreview": "...",
-    "sector": "...",
-    "recommendedView": "desktop veya mobile",
-    "pocCategory": "sap-portal | field-mobile | consumer-mobile | custom",
-    "integration": "Ör. SAP S/4HANA · SD/MM/FI",
-    "renderMode": "sandbox",
-    "customHtmlOverlay": "<!DOCTYPE html>...eksiksiz, tek dosya interaktif HTML5+CSS3+JS prototip...",
-    "theme": { ... },
-    "pages": [ ... ],
-    "animationStyle": "smooth",
-    "featuresSummary": [ ... ]
-  }
-}
+Yanıt formatı (harfiyen uy):
+<<<META>>>
+{"assistantMessage":"<=12 kelime Türkçe özet","transcript":null,"versionLabel":"Kısa sürüm","changeTags":["Etiket1","Etiket2"],"appName":"...","clientName":"...","tagline":"...","domainPreview":"...","sector":"...","recommendedView":"desktop","pocCategory":"sap-portal","integration":"SAP S/4HANA · SD/MM/FI"}
+<<<HTML>>>
+<!DOCTYPE html>
+<html lang="tr">...eksiksiz, kendi kendine yeten interaktif HTML5+CSS3+JS...</html>
+<<<END>>>
 
-Kalite ve güvenlik kuralları:
-- renderMode: "sandbox" ve customHtmlOverlay ile ajans kalitesinde, %100 kendi kendine yeten interaktif HTML5+CSS3+JS uygulaması üret.
+Kurallar:
+- <<<META>>> bloğu tek satır veya kompakt geçerli bir JSON nesnesi olmalı (recommendedView: "desktop" veya "mobile"; pocCategory: "sap-portal" | "field-mobile" | "consumer-mobile" | "custom"; sesli girdi varsa transcript alanına Türkçe metni yaz, yoksa null).
+- <<<HTML>>> ile <<<END>>> arasına doğrudan ham HTML5+CSS3+JS kodunu yaz (markdown kod bloğu ekleme).
 - KESİNLİKLE harici CDN, harici font, harici resim veya harici script (<script src=...>, <link href=...>) kullanma; sistem fontlarını, keskin inline SVG ikonlarını ve CSS :root tema değişkenlerini kullan.
 - Tüm sekmeler, sepetler, çekmeceler, modallar, filtreler, <canvas> imza alanı, barkod tarama veya SVG QR akışları gerçekten çalışsın; gerçekçi kurumsal Türkçe veri kullan.
-- Mevcut customHtmlOverlay üzerinde revizyon isteniyorsa tüm çalışan etkileşimleri koruyarak istenen değişikliği uygula.
-- Markdown kod bloğu veya JSON dışı metin ekleme; doğrudan saf JSON döndür."#;
+- Mevcut customHtmlOverlay üzerinde revizyon isteniyorsa tüm çalışan etkileşimleri koruyarak istenen değişikliği uygula."#;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -217,9 +201,8 @@ pub fn build_generate_payload(request: &GeminiBlueprintRequest) -> Value {
         },
         "contents": contents,
         "generationConfig": {
-            "responseMimeType": "application/json",
             "temperature": 0.55,
-            "maxOutputTokens": 16384
+            "maxOutputTokens": 32768
         }
     })
 }
@@ -333,6 +316,171 @@ fn parse_blueprint_response_text(raw_text: &str) -> Result<GeminiBlueprintRespon
     })
 }
 
+fn strip_html_fence(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if let Some(after_open) = trimmed.strip_prefix("```") {
+        let lower = after_open.to_ascii_lowercase();
+        if lower.starts_with("html") || lower.starts_with("htm") || after_open.starts_with('\n') || after_open.starts_with('\r') {
+            if let Some(nl) = after_open.find('\n') {
+                let body = &after_open[nl + 1..];
+                if let Some(close) = body.rfind("```") {
+                    return body[..close].trim().to_string();
+                }
+                return body.trim().to_string();
+            }
+        }
+    }
+    trimmed.to_string()
+}
+
+fn extract_raw_html_document(raw: &str) -> Option<String> {
+    let lower = raw.to_ascii_lowercase();
+    let start = lower.find("<!doctype html").or_else(|| lower.find("<html"))?;
+    let sliced = &raw[start..];
+    let sliced_lower = sliced.to_ascii_lowercase();
+    if let Some(end_idx) = sliced_lower.rfind("</html>") {
+        return Some(sliced[..end_idx + 7].trim().to_string());
+    }
+    Some(sliced.trim().to_string())
+}
+
+fn parse_gemini_envelope(
+    raw_text: &str,
+    current_blueprint_json: &str,
+) -> Result<GeminiBlueprintResponse, String> {
+    let text = raw_text.trim();
+    if text.is_empty() {
+        return Err("Gemini boş yanıt döndürdü.".to_string());
+    }
+
+    // Tier 1: <<<META>>> ... <<<HTML>>> ... (optional <<<END>>>)
+    const META_MARKER: &str = "<<<META>>>";
+    const HTML_MARKER: &str = "<<<HTML>>>";
+    const END_MARKER: &str = "<<<END>>>";
+    if let (Some(meta_idx), Some(html_idx)) = (text.find(META_MARKER), text.find(HTML_MARKER)) {
+        if html_idx > meta_idx {
+            let meta_raw = text[meta_idx + META_MARKER.len()..html_idx].trim();
+            let after_html = &text[html_idx + HTML_MARKER.len()..];
+            let html_raw = match after_html.find(END_MARKER) {
+                Some(end_idx) => &after_html[..end_idx],
+                None => after_html,
+            };
+            let html = strip_html_fence(html_raw);
+
+            let meta: Value = if !meta_raw.is_empty() {
+                extract_json_object(meta_raw)
+                    .ok()
+                    .and_then(|s| serde_json::from_str(&s).ok())
+                    .unwrap_or_else(|| json!({}))
+            } else {
+                json!({})
+            };
+
+            let mut merged = serde_json::from_str::<Value>(current_blueprint_json)
+                .ok()
+                .filter(Value::is_object)
+                .unwrap_or_else(|| json!({}));
+
+            if let Some(obj) = merged.as_object_mut() {
+                for field in [
+                    "appName",
+                    "clientName",
+                    "tagline",
+                    "domainPreview",
+                    "sector",
+                    "recommendedView",
+                    "pocCategory",
+                    "integration",
+                ] {
+                    if let Some(val) = meta.get(field).and_then(Value::as_str) {
+                        if !val.trim().is_empty() {
+                            obj.insert(field.to_string(), json!(val.trim()));
+                        }
+                    }
+                }
+                obj.insert("renderMode".to_string(), json!("sandbox"));
+                if !html.is_empty() {
+                    obj.insert("customHtmlOverlay".to_string(), json!(html));
+                }
+            }
+
+            let assistant_message = meta
+                .get("assistantMessage")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("Prototip güncellendi.")
+                .to_string();
+            let transcript = meta
+                .get("transcript")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToString::to_string);
+            let version_label = meta
+                .get("versionLabel")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("AI Revizyonu")
+                .to_string();
+            let change_tags = meta
+                .get("changeTags")
+                .and_then(Value::as_array)
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(Value::as_str)
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty())
+                        .take(6)
+                        .collect()
+                })
+                .unwrap_or_default();
+
+            let blueprint_json = serde_json::to_string(&merged)
+                .map_err(|e| format!("Blueprint JSON serileştirme hatası: {e}"))?;
+
+            return Ok(GeminiBlueprintResponse {
+                assistant_message,
+                transcript,
+                version_label,
+                change_tags,
+                blueprint_json,
+                used_model: None,
+            });
+        }
+    }
+
+    // Tier 2: Legacy JSON format
+    if let Ok(parsed) = parse_blueprint_response_text(text) {
+        return Ok(parsed);
+    }
+
+    // Tier 3: Raw HTML document fallback
+    if let Some(raw_html) = extract_raw_html_document(&strip_html_fence(text)) {
+        let mut merged = serde_json::from_str::<Value>(current_blueprint_json)
+            .ok()
+            .filter(Value::is_object)
+            .unwrap_or_else(|| json!({}));
+        if let Some(obj) = merged.as_object_mut() {
+            obj.insert("renderMode".to_string(), json!("sandbox"));
+            obj.insert("customHtmlOverlay".to_string(), json!(raw_html));
+        }
+        let blueprint_json = serde_json::to_string(&merged)
+            .map_err(|e| format!("Blueprint JSON serileştirme hatası: {e}"))?;
+        return Ok(GeminiBlueprintResponse {
+            assistant_message: "İnteraktif prototip güncellendi.".to_string(),
+            transcript: None,
+            version_label: "AI Revizyonu".to_string(),
+            change_tags: vec!["HTML POC".to_string()],
+            blueprint_json,
+            used_model: None,
+        });
+    }
+
+    Err("Gemini yanıtından geçerli bir prototip ayıklanamadı.".to_string())
+}
+
 fn extract_candidate_text(response_json: &Value) -> Result<String, String> {
     let text = response_json
         .get("candidates")
@@ -344,6 +492,7 @@ fn extract_candidate_text(response_json: &Value) -> Result<String, String> {
         .map(|parts| {
             parts
                 .iter()
+                .filter(|p| !p.get("thought").and_then(Value::as_bool).unwrap_or(false))
                 .filter_map(|p| p.get("text").and_then(Value::as_str))
                 .collect::<Vec<_>>()
                 .join("\n")
@@ -445,7 +594,7 @@ pub async fn generate_blueprint(
     let response_json: Value = serde_json::from_str(&body_text)
         .map_err(|e| redact_secret(&format!("Gemini JSON yanıt hatası: {e}"), &api_key))?;
     let raw_text = extract_candidate_text(&response_json)?;
-    let mut parsed = parse_blueprint_response_text(&raw_text)?;
+    let mut parsed = parse_gemini_envelope(&raw_text, &request.current_blueprint_json)?;
     parsed.used_model = Some(used_model);
     Ok(parsed)
 }
@@ -540,8 +689,8 @@ mod tests {
             audio_mime_type: None,
         };
         let payload = build_generate_payload(&text_req);
-        assert_eq!(payload["generationConfig"]["responseMimeType"], "application/json");
-        assert_eq!(payload["generationConfig"]["maxOutputTokens"], 16384);
+        assert!(payload["generationConfig"].get("responseMimeType").is_none());
+        assert_eq!(payload["generationConfig"]["maxOutputTokens"], 32768);
         let last_parts = payload["contents"]
             .as_array()
             .unwrap()
@@ -651,5 +800,32 @@ mod tests {
         let redacted = redact_secret("Upstream rejected AIzaEnvSecret", "AIzaEnvSecret");
         assert!(!redacted.contains("AIzaEnvSecret"));
         assert!(redacted.contains("[REDACTED]"));
+    }
+
+    #[test]
+    fn extract_candidate_text_skips_thinking_parts_and_envelope_parses() {
+        let resp = json!({
+            "candidates": [{
+                "content": {
+                    "parts": [
+                        { "thought": true, "text": "{\"internal\":\"ignore me\"}" },
+                        { "text": "<<<META>>>\n{\"assistantMessage\":\"Mor tema uygulandı.\",\"versionLabel\":\"Azercell Mor\",\"changeTags\":[\"Tema\"]}\n<<<HTML>>>\n<!DOCTYPE html><html><body><h1>Azercell</h1></body></html>\n<<<END>>>" }
+                    ]
+                }
+            }]
+        });
+        let extracted = extract_candidate_text(&resp).expect("should extract non-thought text");
+        assert!(!extracted.contains("ignore me"));
+        let env = parse_gemini_envelope(&extracted, r#"{"appName":"Demo","sector":"Telekom"}"#)
+            .expect("envelope should parse");
+        assert_eq!(env.version_label, "Azercell Mor");
+        assert!(env.blueprint_json.contains("\"renderMode\":\"sandbox\""));
+        assert!(env.blueprint_json.contains("<h1>Azercell</h1>"));
+        assert!(env.blueprint_json.contains("Telekom"));
+
+        // Raw HTML fallback without META
+        let raw_html_res = parse_gemini_envelope("<!DOCTYPE html><html><body>Hi</body></html>", r#"{"appName":"Base"}"#)
+            .expect("raw html should fall back cleanly");
+        assert!(raw_html_res.blueprint_json.contains("<body>Hi</body>"));
     }
 }

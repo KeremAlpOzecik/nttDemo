@@ -7,6 +7,10 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import {
+  extractCandidateText,
+  parseGeminiEnvelope,
+} from '../api/_geminiCore.mjs';
+import {
   buildModelFallbackChain,
   createBridgeServer,
   extractHistoryText,
@@ -408,7 +412,71 @@ try {
   const parsedFenced = JSON.parse(extractJsonObject(bigFenced));
   assert.equal(parsedFenced.blueprint.customHtmlOverlay.length, htmlDoc.repeat(4).length);
 
-  console.log('PASS: server/test-bridge.mjs (13/13 groups)');
+  // 14. Gemini 4 thinking-part filtering, delimited envelope parser & vercel.json functions timeout
+  assert.equal(vercelCfg.functions?.['api/gemini.mjs']?.maxDuration, 60);
+  assert.equal(vercelCfg.functions?.['api/check-gemini.mjs']?.maxDuration, 30);
+
+  const thinkingResp = {
+    candidates: [{
+      content: {
+        parts: [
+          { thought: true, text: '{"debug":"internal reasoning should be skipped"}' },
+          {
+            text: [
+              '<<<META>>>',
+              '{"assistantMessage":"Azercell mor tema hazır.","transcript":"Mor yap","versionLabel":"Azercell Mor","changeTags":["Tema","Mobil"],"clientName":"Azercell","recommendedView":"mobile","pocCategory":"field-mobile","integration":"SAP S/4HANA"}',
+              '<<<HTML>>>',
+              '<!DOCTYPE html><html lang="tr"><head><style>:root{--p:#6b21a8}</style></head><body><h1>Azercell</h1><script>const x = "un\'escaped \\"ok\\" {a:1}";</script></body></html>',
+              '<<<END>>>',
+            ].join('\n'),
+          },
+        ],
+      },
+    }],
+  };
+  const filteredText = extractCandidateText(thinkingResp);
+  assert.ok(!filteredText.includes('internal reasoning should be skipped'));
+  const baseBp = JSON.stringify({ appName: 'Base App', sector: 'Telekom', theme: { primary: '#000' } });
+  const envParsed = parseGeminiEnvelope(filteredText, baseBp);
+  assert.equal(envParsed.assistantMessage, 'Azercell mor tema hazır.');
+  assert.equal(envParsed.transcript, 'Mor yap');
+  assert.equal(envParsed.versionLabel, 'Azercell Mor');
+  assert.deepEqual(envParsed.changeTags, ['Tema', 'Mobil']);
+  const mergedBp = JSON.parse(envParsed.blueprintJson);
+  assert.equal(mergedBp.renderMode, 'sandbox');
+  assert.equal(mergedBp.clientName, 'Azercell');
+  assert.equal(mergedBp.sector, 'Telekom');
+  assert.equal(mergedBp.integration, 'SAP S/4HANA');
+  assert.ok(mergedBp.customHtmlOverlay.includes('<h1>Azercell</h1>'));
+  assert.ok(mergedBp.customHtmlOverlay.includes('un\'escaped'));
+
+  // Missing <<<END>>> and fenced ```html block
+  const noEnd = parseGeminiEnvelope(
+    '<<<META>>>\n{"assistantMessage":"Güncellendi.","versionLabel":"v2"}\n<<<HTML>>>\n```html\n<!DOCTYPE html><html><body>OK</body></html>\n```',
+    baseBp
+  );
+  assert.equal(noEnd.versionLabel, 'v2');
+  assert.equal(JSON.parse(noEnd.blueprintJson).customHtmlOverlay, '<!DOCTYPE html><html><body>OK</body></html>');
+
+  // Raw HTML fallback without META envelope
+  const rawFallback = parseGeminiEnvelope('Önsöz\n<!DOCTYPE html><html><body>Ham HTML</body></html>\nSon', baseBp);
+  assert.equal(JSON.parse(rawFallback.blueprintJson).renderMode, 'sandbox');
+  assert.equal(JSON.parse(rawFallback.blueprintJson).customHtmlOverlay, '<!DOCTYPE html><html><body>Ham HTML</body></html>');
+
+  // Legacy JSON fallback
+  const legacyJson = parseGeminiEnvelope(
+    JSON.stringify({
+      assistantMessage: 'Eski format.',
+      versionLabel: 'Legacy',
+      changeTags: ['JSON'],
+      blueprint: { appName: 'LegacyApp', renderMode: 'sandbox' },
+    }),
+    baseBp
+  );
+  assert.equal(legacyJson.versionLabel, 'Legacy');
+  assert.equal(JSON.parse(legacyJson.blueprintJson).appName, 'LegacyApp');
+
+  console.log('PASS: server/test-bridge.mjs (14/14 groups)');
 } finally {
   await new Promise((resolve) => server.close(resolve));
   fs.rmSync(tmpBase, { recursive: true, force: true });
