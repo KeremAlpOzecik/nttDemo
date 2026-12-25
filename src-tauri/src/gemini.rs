@@ -63,6 +63,33 @@ pub fn validate_api_key(raw: &str) -> Result<String, String> {
     Ok(key.to_string())
 }
 
+pub fn resolve_api_key(
+    request_key: &str,
+    env_gemini: Option<&str>,
+    env_google: Option<&str>,
+) -> Result<String, String> {
+    if !request_key.trim().is_empty() {
+        return validate_api_key(request_key);
+    }
+    if let Some(val) = env_gemini {
+        if !val.trim().is_empty() {
+            return validate_api_key(val);
+        }
+    }
+    if let Some(val) = env_google {
+        if !val.trim().is_empty() {
+            return validate_api_key(val);
+        }
+    }
+    validate_api_key("")
+}
+
+fn resolve_api_key_from_env(request_key: &str) -> Result<String, String> {
+    let env_gemini = std::env::var("GEMINI_API_KEY").ok();
+    let env_google = std::env::var("GOOGLE_API_KEY").ok();
+    resolve_api_key(request_key, env_gemini.as_deref(), env_google.as_deref())
+}
+
 pub fn validate_model_name(raw: &str) -> Result<String, String> {
     let model = raw.trim();
     let effective = if model.is_empty() {
@@ -309,7 +336,7 @@ fn build_http_client() -> Result<reqwest::Client, String> {
 pub async fn generate_blueprint(
     request: GeminiBlueprintRequest,
 ) -> Result<GeminiBlueprintResponse, String> {
-    let api_key = validate_api_key(&request.api_key)?;
+    let api_key = resolve_api_key_from_env(&request.api_key)?;
     let model = validate_model_name(&request.model)?;
     let url = build_endpoint_url(&model);
     let payload = build_generate_payload(&request);
@@ -352,7 +379,7 @@ pub async fn generate_blueprint(
 }
 
 pub async fn check_connection(api_key: String, model: String) -> Result<String, String> {
-    let api_key = validate_api_key(&api_key)?;
+    let api_key = resolve_api_key_from_env(&api_key)?;
     let model = validate_model_name(&model)?;
     let url = build_endpoint_url(&model);
 
@@ -524,5 +551,31 @@ mod tests {
         let url = build_endpoint_url("gemini-2.5-flash");
         assert!(!url.contains("?key="));
         assert!(url.ends_with("/models/gemini-2.5-flash:generateContent"));
+    }
+
+    #[test]
+    fn resolve_api_key_falls_back_to_env_and_redacts() {
+        assert_eq!(
+            resolve_api_key("  AIzaReq  ", Some("AIzaEnv"), Some("AIzaGoogle")).unwrap(),
+            "AIzaReq"
+        );
+        assert_eq!(
+            resolve_api_key("   ", Some("AIzaEnv"), Some("AIzaGoogle")).unwrap(),
+            "AIzaEnv"
+        );
+        assert_eq!(
+            resolve_api_key("", None, Some("  AIzaGoogle  ")).unwrap(),
+            "AIzaGoogle"
+        );
+        assert_eq!(
+            resolve_api_key("", Some("   "), Some("AIzaGoogle")).unwrap(),
+            "AIzaGoogle"
+        );
+        assert!(resolve_api_key("", None, None).is_err());
+        assert!(resolve_api_key("", Some("bad env key"), None).is_err());
+
+        let redacted = redact_secret("Upstream rejected AIzaEnvSecret", "AIzaEnvSecret");
+        assert!(!redacted.contains("AIzaEnvSecret"));
+        assert!(redacted.contains("[REDACTED]"));
     }
 }

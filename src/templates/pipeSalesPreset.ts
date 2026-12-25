@@ -1,29 +1,29 @@
 import type { AppBlueprint } from '../types/studio';
 
 export const PIPE_SALES_BLUEPRINT: AppBlueprint = {
-  appName: 'Anadolu Boru A.Ş.',
+  appName: 'Anadolu Boru',
   clientName: 'Anadolu Boru A.Ş.',
-  tagline: 'Endüstriyel boru üretimi, satış tonajı, stok ve tahsilat kontrol merkezi',
+  tagline: 'Satış, tonaj ve tahsilat',
   domainPreview: 'panel.anadoluboru.com.tr',
   sector: 'Sanayi & Boru Üretimi',
   theme: {
     primary: '#3B82F6',
-    secondary: '#06B6D4',
+    secondary: '#64748B',
     accent: '#10B981',
-    background: '#070D19',
-    surface: '#0F172A',
-    text: '#F1F5F9',
+    background: '#0c0c0e',
+    surface: '#131316',
+    text: '#FAFAFA',
     mode: 'dark',
     borderRadius: 'xl',
   },
   animationStyle: 'executive',
   renderMode: 'blueprint',
   featuresSummary: [
-    'Gerçek zamanlı ciro, sevkiyat tonajı ve alacak KPI takibi',
-    '12 aylık ciro/hedef trendi ve dönem filtreli (3A / 6A / 1Y) grafikler',
-    'Bölgesel tonaj, sektör dağılımı ve boru çap bazlı stok analizi',
-    'Canlı Hızlı Sipariş / Teklif ve Stok Hareketi ekleme formları',
-    'Vade yaşlandırma raporu ve kritik tahsilat uyarı merkezi',
+    'Ciro, sevkiyat tonajı ve alacak KPI takibi',
+    '12 aylık trend ve 3A / 6A / 1Y dönem filtreleme',
+    'Bölge, sektör ve DN50–DN600 stok analizi',
+    'Canlı Hızlı Sipariş ve Stok Hareketi formu',
+    'Vade yaşlandırma raporu ve tahsilat uyarıları',
   ],
   pages: [
     {
@@ -54,7 +54,7 @@ export const PIPE_SALES_BLUEPRINT: AppBlueprint = {
           trend: 'up',
           icon: 'truck',
           sparkline: [890, 940, 1020, 980, 1090, 1130, 1185, 1210, 1245, 1284],
-          highlightColor: '#06B6D4',
+          highlightColor: '#10B981',
         },
         {
           id: 'kpi-siparis',
@@ -66,7 +66,7 @@ export const PIPE_SALES_BLUEPRINT: AppBlueprint = {
           trend: 'up',
           icon: 'package',
           sparkline: [32, 35, 34, 38, 41, 39, 42, 44, 45, 47],
-          highlightColor: '#10B981',
+          highlightColor: '#3B82F6',
         },
         {
           id: 'kpi-alacak',
@@ -84,8 +84,8 @@ export const PIPE_SALES_BLUEPRINT: AppBlueprint = {
       charts: [
         {
           id: 'chart-ciro-trend',
-          title: 'Aylık Ciro & Hedef Trendi',
-          subtitle: 'Gerçekleşen satışlar ve bütçe hedefi (Milyon ₺)',
+          title: 'Ciro & Hedef Trendi',
+          subtitle: 'Aylık Ciro (M₺)',
           type: 'area',
           xKey: 'ay',
           colSpan: 2,
@@ -110,14 +110,14 @@ export const PIPE_SALES_BLUEPRINT: AppBlueprint = {
         },
         {
           id: 'chart-boru-tipi',
-          title: 'Boru Tipine Göre Satış Dağılımı',
-          subtitle: 'Bu ay ürün grubu bazlı tonaj (Ton)',
+          title: 'Boru Tipi Satışları',
+          subtitle: 'Ürün Grubu (Ton)',
           type: 'bar',
           xKey: 'urun',
           colSpan: 2,
           series: [
-            { key: 'tonaj', label: 'Satış (Ton)', color: '#06B6D4' },
-            { key: 'siparis', label: 'Açık Sipariş (Ton)', color: '#8B5CF6' },
+            { key: 'tonaj', label: 'Satış (Ton)', color: '#3B82F6' },
+            { key: 'siparis', label: 'Açık Sipariş (Ton)', color: '#52525B' },
           ],
           data: [
             { urun: 'Çelik Spiralli', tonaj: 420, siparis: 180 },
@@ -130,8 +130,8 @@ export const PIPE_SALES_BLUEPRINT: AppBlueprint = {
       ],
       table: {
         id: 'tbl-son-siparisler',
-        title: 'Son Siparişler & Sevkiyatlar',
-        subtitle: 'Aktif müşteri siparişleri ve anlık sevkiyat durumları',
+        title: 'Son Siparişler',
+        subtitle: 'Aktif sevkiyat listesi',
         searchable: true,
         columns: [
           { key: 'siparisNo', label: 'Sipariş No', align: 'left' },
@@ -140,7 +140,7 @@ export const PIPE_SALES_BLUEPRINT: AppBlueprint = {
           { key: 'tonaj', label: 'Tonaj', align: 'right' },
           { key: 'tutar', label: 'Tutar', align: 'right' },
           { key: 'durum', label: 'Durum', align: 'center', isBadge: true },
-          { key: 'teslim', label: 'Teslim Tarihi', align: 'right' },
+          { key: 'teslim', label: 'Teslim', align: 'right' },
         ],
         rows: [
           {
@@ -219,15 +219,15 @@ export const PIPE_SALES_BLUEPRINT: AppBlueprint = {
       },
       quickAction: {
         id: 'qa-hizli-siparis',
-        label: 'Hızlı Sipariş / Teklif Oluştur',
-        description: 'Yeni müşteri siparişini veya teklif kaydını anında tabloya işleyin.',
-        buttonText: 'Siparişi Kaydet',
+        label: 'Yeni Sipariş',
+        description: 'Tabloya anında sipariş veya teklif ekleyin.',
+        buttonText: 'Kaydet',
         fields: [
           {
             name: 'musteri',
             label: 'Müşteri Firma',
             type: 'text',
-            placeholder: 'Örn: Akdeniz Altyapı A.Ş.',
+            placeholder: 'Akdeniz Altyapı A.Ş.',
           },
           {
             name: 'urun',
@@ -246,17 +246,17 @@ export const PIPE_SALES_BLUEPRINT: AppBlueprint = {
             name: 'tonaj',
             label: 'Tonaj (Ton)',
             type: 'number',
-            placeholder: 'Örn: 85',
+            placeholder: '85',
           },
           {
             name: 'tutar',
-            label: 'Toplam Tutar (₺)',
+            label: 'Tutar (₺)',
             type: 'text',
-            placeholder: 'Örn: ₺2.975.000',
+            placeholder: '₺2.975.000',
           },
           {
             name: 'durum',
-            label: 'Sipariş Durumu',
+            label: 'Durum',
             type: 'select',
             options: ['Teklif', 'Beklemede', 'Hazırlanıyor', 'Sevk Edildi', 'Tamamlandı'],
           },
@@ -265,13 +265,13 @@ export const PIPE_SALES_BLUEPRINT: AppBlueprint = {
     },
     {
       id: 'satis-tonaj',
-      title: 'Satış & Tonaj Analizi',
-      navLabel: 'Satış Analizi',
+      title: 'Satış & Tonaj',
+      navLabel: 'Satış',
       icon: 'chart',
       kpis: [
         {
           id: 'kpi-yillik-tonaj',
-          label: 'Yıllık Toplam Tonaj',
+          label: 'Yıllık Tonaj',
           value: '14.620 ton',
           numericValue: 14620,
           unit: 'ton',
@@ -291,7 +291,7 @@ export const PIPE_SALES_BLUEPRINT: AppBlueprint = {
           trend: 'up',
           icon: 'trending',
           sparkline: [31200, 31900, 32400, 33100, 33800, 34200, 34600, 34850],
-          highlightColor: '#06B6D4',
+          highlightColor: '#10B981',
         },
         {
           id: 'kpi-ihracat',
@@ -303,11 +303,11 @@ export const PIPE_SALES_BLUEPRINT: AppBlueprint = {
           trend: 'up',
           icon: 'activity',
           sparkline: [22.1, 23.4, 24.0, 25.2, 26.1, 27.0, 27.8, 28.4],
-          highlightColor: '#10B981',
+          highlightColor: '#3B82F6',
         },
         {
           id: 'kpi-marj',
-          label: 'Brüt Kâr Marjı',
+          label: 'Brüt Marj',
           value: '%22,6',
           numericValue: 22.6,
           unit: '%',
@@ -315,14 +315,14 @@ export const PIPE_SALES_BLUEPRINT: AppBlueprint = {
           trend: 'up',
           icon: 'check',
           sparkline: [19.8, 20.4, 20.9, 21.3, 21.6, 22.0, 22.2, 22.6],
-          highlightColor: '#8B5CF6',
+          highlightColor: '#10B981',
         },
       ],
       charts: [
         {
           id: 'chart-bolgesel',
-          title: 'Bölgesel Tonaj & Ciro Dağılımı',
-          subtitle: 'Türkiye bölgelerine göre sevkiyat tonajı ve ciro katkısı',
+          title: 'Bölgesel Dağılım',
+          subtitle: 'Tonaj & Ciro (M₺)',
           type: 'composed',
           xKey: 'bolge',
           colSpan: 1,
@@ -342,7 +342,7 @@ export const PIPE_SALES_BLUEPRINT: AppBlueprint = {
         {
           id: 'chart-sektor',
           title: 'Sektör Dağılımı',
-          subtitle: 'Ciro bazlı hedef sektör payları (%)',
+          subtitle: 'Ciro Payı (%)',
           type: 'pie',
           xKey: 'sektor',
           colSpan: 1,
@@ -358,16 +358,16 @@ export const PIPE_SALES_BLUEPRINT: AppBlueprint = {
       ],
       table: {
         id: 'tbl-top-musteriler',
-        title: 'En Yüksek Hacimli Müşteriler',
-        subtitle: 'Yıl içi kümülatif tonaj ve kârlılık sıralaması',
+        title: 'Öncelikli Müşteriler',
+        subtitle: 'Yıllık hacim sıralaması',
         searchable: true,
         columns: [
           { key: 'musteri', label: 'Müşteri', align: 'left' },
           { key: 'bolge', label: 'Bölge', align: 'left' },
-          { key: 'yillikTonaj', label: 'Yıllık Tonaj', align: 'right' },
-          { key: 'yillikCiro', label: 'Yıllık Ciro', align: 'right' },
-          { key: 'marj', label: 'Brüt Marj', align: 'right' },
-          { key: 'segment', label: 'Segment', align: 'center', isBadge: true },
+          { key: 'yillikTonaj', label: 'Tonaj', align: 'right' },
+          { key: 'yillikCiro', label: 'Ciro', align: 'right' },
+          { key: 'marj', label: 'Marj', align: 'right' },
+          { key: 'segment', label: 'Durum', align: 'center', isBadge: true },
         ],
         rows: [
           {
@@ -415,8 +415,8 @@ export const PIPE_SALES_BLUEPRINT: AppBlueprint = {
     },
     {
       id: 'stok-caplar',
-      title: 'Boru Stok & Çaplar',
-      navLabel: 'Stok & Çaplar',
+      title: 'Stok & Çaplar',
+      navLabel: 'Stok',
       icon: 'inventory',
       kpis: [
         {
@@ -429,11 +429,11 @@ export const PIPE_SALES_BLUEPRINT: AppBlueprint = {
           trend: 'up',
           icon: 'package',
           sparkline: [3120, 3180, 3240, 3190, 3280, 3350, 3420],
-          highlightColor: '#06B6D4',
+          highlightColor: '#3B82F6',
         },
         {
           id: 'kpi-kritik-cap',
-          label: 'Kritik Eşikteki Çap',
+          label: 'Kritik Çap',
           value: '3 kalem',
           numericValue: 3,
           unit: 'kalem',
@@ -445,7 +445,7 @@ export const PIPE_SALES_BLUEPRINT: AppBlueprint = {
         },
         {
           id: 'kpi-depo-doluluk',
-          label: 'Depo Doluluk Oranı',
+          label: 'Depo Doluluk',
           value: '%78,5',
           numericValue: 78.5,
           unit: '%',
@@ -471,13 +471,13 @@ export const PIPE_SALES_BLUEPRINT: AppBlueprint = {
       charts: [
         {
           id: 'chart-cap-stok',
-          title: 'Çap Bazlı Stok Doluluk & Kritik Eşik',
-          subtitle: 'DN50–DN600 arası mevcut stok miktarı ve güvenlik eşiği (Ton)',
+          title: 'Çap Bazlı Stok',
+          subtitle: 'DN50–DN600 (Ton)',
           type: 'bar',
           xKey: 'cap',
           colSpan: 2,
           series: [
-            { key: 'mevcut', label: 'Mevcut Stok (Ton)', color: '#06B6D4' },
+            { key: 'mevcut', label: 'Mevcut Stok (Ton)', color: '#3B82F6' },
             { key: 'kritik', label: 'Kritik Eşik (Ton)', color: '#F43F5E' },
           ],
           data: [
@@ -495,11 +495,11 @@ export const PIPE_SALES_BLUEPRINT: AppBlueprint = {
       ],
       table: {
         id: 'tbl-stok-detay',
-        title: 'Depo & Çap Bazlı Stok Durumu',
-        subtitle: 'Fabrika ve bölge depolarındaki anlık envanter',
+        title: 'Depo Envanteri',
+        subtitle: 'Anlık çap ve depo durumu',
         searchable: true,
         columns: [
-          { key: 'kod', label: 'Stok Kodu', align: 'left' },
+          { key: 'kod', label: 'Kod', align: 'left' },
           { key: 'urun', label: 'Ürün Grubu', align: 'left' },
           { key: 'cap', label: 'Çap', align: 'center' },
           { key: 'kalinlik', label: 'Et Kalınlığı', align: 'center' },
@@ -584,9 +584,9 @@ export const PIPE_SALES_BLUEPRINT: AppBlueprint = {
       },
       quickAction: {
         id: 'qa-stok-hareketi',
-        label: 'Stok Hareketi Ekle',
-        description: 'Üretim girişi veya depolar arası transferi anlık envantere yansıtın.',
-        buttonText: 'Stok Güncelle',
+        label: 'Stok Girişi',
+        description: 'Üretim veya transfer kaydı ekleyin.',
+        buttonText: 'Güncelle',
         fields: [
           {
             name: 'urun',
@@ -610,7 +610,7 @@ export const PIPE_SALES_BLUEPRINT: AppBlueprint = {
             name: 'tonaj',
             label: 'Miktar (Ton)',
             type: 'number',
-            placeholder: 'Örn: 120',
+            placeholder: '120',
           },
           {
             name: 'durum',
@@ -624,12 +624,12 @@ export const PIPE_SALES_BLUEPRINT: AppBlueprint = {
     {
       id: 'vade-tahsilat',
       title: 'Vade & Tahsilat',
-      navLabel: 'Vade & Tahsilat',
+      navLabel: 'Vade',
       icon: 'alerts',
       kpis: [
         {
           id: 'kpi-acik-alacak',
-          label: 'Toplam Açık Alacak',
+          label: 'Açık Alacak',
           value: '₺14,8M',
           numericValue: 14.8,
           unit: 'M₺',
@@ -641,7 +641,7 @@ export const PIPE_SALES_BLUEPRINT: AppBlueprint = {
         },
         {
           id: 'kpi-tahsilat-suresi',
-          label: 'Ort. Tahsilat Süresi',
+          label: 'Tahsilat Süresi',
           value: '48 gün',
           numericValue: 48,
           unit: 'gün',
@@ -665,7 +665,7 @@ export const PIPE_SALES_BLUEPRINT: AppBlueprint = {
         },
         {
           id: 'kpi-bu-hafta',
-          label: 'Bu Hafta Beklenen',
+          label: 'Haftalık Beklenen',
           value: '₺2,65M',
           numericValue: 2.65,
           unit: 'M₺',
@@ -673,20 +673,20 @@ export const PIPE_SALES_BLUEPRINT: AppBlueprint = {
           trend: 'up',
           icon: 'check',
           sparkline: [1.8, 1.95, 2.1, 2.25, 2.35, 2.5, 2.65],
-          highlightColor: '#06B6D4',
+          highlightColor: '#10B981',
         },
       ],
       charts: [
         {
           id: 'chart-yaslandirma',
-          title: 'Alacak Yaşlandırma Analizi',
-          subtitle: 'Vade kırılımına göre açık müşteri bakiyeleri (Milyon ₺)',
+          title: 'Alacak Yaşlandırma',
+          subtitle: 'Vade Kırılımı (M₺)',
           type: 'bar',
           xKey: 'dilim',
           colSpan: 2,
           series: [
             { key: 'tutar', label: 'Bakiye (M₺)', color: '#F59E0B' },
-            { key: 'oncekiAy', label: 'Önceki Ay (M₺)', color: '#64748B' },
+            { key: 'oncekiAy', label: 'Önceki Ay (M₺)', color: '#52525B' },
           ],
           data: [
             { dilim: '0-30 Gün', tutar: 8.9, oncekiAy: 9.4 },
@@ -701,41 +701,41 @@ export const PIPE_SALES_BLUEPRINT: AppBlueprint = {
           id: 'al-1',
           severity: 'critical',
           title: 'Çukurova Tarım — 64 Gün Gecikmiş Fatura',
-          description: '₺410.000 tutarındaki #FTR-2026-1842 numaralı fatura için hukuk öncesi ihtar hatırlatması planlandı.',
+          description: '₺410.000 tutarındaki #FTR-2026-1842 için ihtar hatırlatması planlandı.',
           timestamp: '12 dk önce',
         },
         {
           id: 'al-2',
           severity: 'warning',
-          title: 'DN400 Çelik Spiralli Kritik Stok Eşiği',
-          description: 'Gebze Ana Depo stoku 190 tona geriledi. Kuzey Enerji sevkiyatı öncesi üretim hattı önceliklendirmesi öneriliyor.',
+          title: 'DN400 Çelik Spiralli Kritik Stok',
+          description: 'Gebze Ana Depo stoku 190 tona geriledi.',
           timestamp: '48 dk önce',
         },
         {
           id: 'al-3',
           severity: 'info',
           title: 'Başkent Doğalgaz — Kısmi Çek Tahsilatı',
-          description: '₺1.250.000 tutarındaki 1. dilim çek takasa verildi, kalan bakiye vadesi 14 Ocak 2027.',
-          timestamp: '3 saat önce',
+          description: '₺1.250.000 tutarındaki 1. dilim çek takasa verildi.',
+          timestamp: '3 sa önce',
         },
         {
           id: 'al-4',
           severity: 'success',
           title: 'Demirtaş İnşaat Tahsilatı Tamamlandı',
-          description: '₺3.180.000 tutarındaki Kasım ayı sevkiyat faturası vadesinden 4 gün önce hesaba geçti.',
+          description: '₺3.180.000 vadesinden 4 gün önce hesaba geçti.',
           timestamp: 'Bugün 09:15',
         },
       ],
       table: {
         id: 'tbl-vade-alacak',
-        title: 'Vadesi Geçen & Yaklaşan Alacaklar',
-        subtitle: 'Risk ve tahsilat önceliğine göre sıralı müşteri faturaları',
+        title: 'Açık Faturalar',
+        subtitle: 'Vade öncelik listesi',
         searchable: true,
         columns: [
           { key: 'musteri', label: 'Müşteri', align: 'left' },
           { key: 'faturaNo', label: 'Fatura No', align: 'left' },
-          { key: 'vade', label: 'Vade Tarihi', align: 'center' },
-          { key: 'gecikme', label: 'Gecikme', align: 'right' },
+          { key: 'vade', label: 'Vade', align: 'center' },
+          { key: 'gecikme', label: 'Süre', align: 'right' },
           { key: 'tutar', label: 'Tutar', align: 'right' },
           { key: 'durum', label: 'Durum', align: 'center', isBadge: true },
         ],

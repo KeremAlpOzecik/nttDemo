@@ -272,12 +272,33 @@ export async function invokeGeminiGenerateBlueprint(
   return normalizeGeminiPayload(candidateText, request.currentBlueprintJson);
 }
 
-export async function invokeCheckGeminiConnection(apiKey: string, model: string): Promise<string> {
-  if (!apiKey.trim()) {
-    throw new Error('Lütfen geçerli bir Gemini API anahtarı girin.');
+export interface GeminiStatusResponse {
+  hasServerKey: boolean;
+}
+
+export async function invokeGetGeminiStatus(): Promise<GeminiStatusResponse> {
+  const mode = await detectRuntimeMode();
+
+  if (mode === 'local-bridge') {
+    try {
+      const res = await bridgeJson<{ hasServerKey?: boolean }>('/api/gemini-status', {
+        method: 'GET',
+      });
+      return { hasServerKey: Boolean(res?.hasServerKey) };
+    } catch {
+      return { hasServerKey: false };
+    }
   }
 
+  return { hasServerKey: false };
+}
+
+export async function invokeCheckGeminiConnection(apiKey: string, model: string): Promise<string> {
   const mode = await detectRuntimeMode();
+
+  if (!apiKey.trim() && mode !== 'local-bridge' && mode !== 'tauri') {
+    throw new Error('Geçerli bir Gemini API anahtarı girin.');
+  }
 
   if (mode === 'tauri') {
     return tauriInvoke<string>('check_gemini_connection', { apiKey, model });
@@ -289,6 +310,10 @@ export async function invokeCheckGeminiConnection(apiKey: string, model: string)
       body: JSON.stringify({ apiKey: apiKey.trim(), model: model || 'gemini-2.5-flash' }),
     });
     return res.message;
+  }
+
+  if (!apiKey.trim()) {
+    throw new Error('Geçerli bir Gemini API anahtarı girin.');
   }
 
   const targetModel = model || 'gemini-2.5-flash';

@@ -17,6 +17,7 @@ import { ExportModal } from './components/ExportModal';
 import { generateBlueprintRevision, type PresetCatalogEntry } from './services/geminiClient';
 import {
   invokeGetDefaultExportDir,
+  invokeGetGeminiStatus,
   invokeLoadStudioData,
   invokeSaveStudioData,
 } from './services/tauriBridge';
@@ -43,7 +44,7 @@ function createUid(prefix: string): string {
 
 function buildProjectFromBlueprint(
   blueprint: AppBlueprint,
-  options?: { id?: string; welcomeText?: string }
+  options?: { id?: string }
 ): ProjectSession {
   const now = new Date().toISOString();
   const cloned = JSON.parse(JSON.stringify(blueprint)) as AppBlueprint;
@@ -52,8 +53,8 @@ function buildProjectFromBlueprint(
     id: v1Id,
     versionNumber: 1,
     label: 'İlk Taslak',
-    summary: `${cloned.clientName} için ${cloned.sector} başlangıç prototipi oluşturuldu.`,
-    changeTags: ['Hazır Şablon', cloned.sector],
+    summary: `${cloned.clientName} başlangıç prototipi`,
+    changeTags: [],
     createdAt: now,
     source: 'preset',
     blueprint: cloned,
@@ -62,12 +63,9 @@ function buildProjectFromBlueprint(
   const welcome: ChatMessage = {
     id: createUid('msg'),
     role: 'assistant',
-    content:
-      options?.welcomeText ??
-      `**${cloned.clientName}** için canlı **${cloned.appName}** prototipi hazır. Müşteri toplantısında istediğiniz değişikliği yazarak veya mikrofonla söyleyerek anında uygulayabilirsiniz.\n\nÖrnek: *"Lacivert kurumsal tema yap"*, *"Grafikleri sütun yap"* veya *"Vade takibi ekle"*.`,
+    content: 'Hazır. Neyi değiştirelim?',
     createdAt: now,
     versionId: v1Id,
-    changeTags: ['İlk Taslak', 'Canlı Önizleme'],
   };
 
   return {
@@ -86,6 +84,7 @@ function buildProjectFromBlueprint(
 
 export default function App() {
   const [settings, setSettings] = useState<StudioSettings>(DEFAULT_SETTINGS);
+  const [hasServerKey, setHasServerKey] = useState(false);
   const [projects, setProjects] = useState<ProjectSession[]>(() => [
     buildProjectFromBlueprint(PIPE_SALES_BLUEPRINT, { id: 'proj_anadolu_boru_flagship' }),
   ]);
@@ -101,17 +100,20 @@ export default function App() {
 
   const presets: PresetCatalogEntry[] = PRESET_BLUEPRINTS;
 
-  // Hydrate settings & projects on mount
+  // Hydrate settings, projects, and server Gemini .env status on mount
   useEffect(() => {
     let active = true;
     (async () => {
-      const [rawSettings, rawProjects, defaultDir] = await Promise.all([
+      const [rawSettings, rawProjects, defaultDir, geminiStatus] = await Promise.all([
         invokeLoadStudioData(STORAGE_SETTINGS_KEY),
         invokeLoadStudioData(STORAGE_PROJECTS_KEY),
         invokeGetDefaultExportDir(),
+        invokeGetGeminiStatus(),
       ]);
 
       if (!active) return;
+
+      setHasServerKey(geminiStatus.hasServerKey);
 
       if (rawSettings) {
         try {
@@ -147,19 +149,16 @@ export default function App() {
     };
   }, []);
 
-  // Persist projects locally whenever updated (after hydration)
   useEffect(() => {
     if (!hydratedRef.current) return;
     void invokeSaveStudioData(STORAGE_PROJECTS_KEY, JSON.stringify(projects));
   }, [projects]);
 
-  // Persist settings locally
   useEffect(() => {
     if (!hydratedRef.current) return;
     void invokeSaveStudioData(STORAGE_SETTINGS_KEY, JSON.stringify(settings));
   }, [settings]);
 
-  // Real-time Firebase subscription when configured
   useEffect(() => {
     if (!settings.firebaseConfig) {
       setFirebaseStatus('local');
@@ -213,7 +212,7 @@ export default function App() {
   );
 
   const activeBlueprint = activeVersion.blueprint;
-  const isLiveGemini = Boolean(settings.geminiApiKey.trim());
+  const isLiveGemini = Boolean(settings.geminiApiKey.trim() || hasServerKey);
 
   const persistProjectCloud = useCallback(
     async (project: ProjectSession) => {
@@ -240,6 +239,14 @@ export default function App() {
     },
     [activeProject]
   );
+
+  const handleUpdateGemini = useCallback((geminiApiKey: string, geminiModel: string) => {
+    setSettings((prev) => {
+      const next = { ...prev, geminiApiKey, geminiModel };
+      void invokeSaveStudioData(STORAGE_SETTINGS_KEY, JSON.stringify(next));
+      return next;
+    });
+  }, []);
 
   const handleCreateNewProject = useCallback(
     (preset?: PresetCatalogEntry) => {
@@ -299,15 +306,12 @@ export default function App() {
       const userMsg: ChatMessage = {
         id: userMsgId,
         role: 'user',
-        content:
-          payload.text.trim() ||
-          `Sesli revizyon kaydı (${payload.durationSec ?? 1} sn)`,
+        content: payload.text.trim() || `Sesli komut (${payload.durationSec ?? 1}s)`,
         createdAt: now,
         inputType: payload.inputType,
         transcript: payload.inputType === 'voice' ? payload.text.trim() || undefined : undefined,
       };
 
-      // Optimistically append user message
       setProjects((prev) =>
         prev.map((p) =>
           p.id === projectId
@@ -324,6 +328,7 @@ export default function App() {
           currentBlueprint: activeBlueprint,
           history: activeProject.messages,
           apiKey: settings.geminiApiKey,
+          hasServerKey,
           model: settings.geminiModel,
           presets,
           audioBase64: payload.audioBase64,
@@ -405,18 +410,22 @@ export default function App() {
 
         void persistProjectCloud(nextProjectSnapshot);
       } catch (err) {
-        const errMsg = err instanceof Error ? err.message : 'Bilinmeyen bir hata oluştu.';
+        const errMsg = err instanceof Error ? err.message : 'Hata oluştu.';
         const errorBubble: ChatMessage = {
           id: createUid('msg'),
           role: 'assistant',
-          content: `Revizyon uygulanamadı: ${errMsg}`,
+          content: `Uygulanamadı: ${errMsg}`,
           createdAt: new Date().toISOString(),
           isError: true,
         };
         setProjects((prev) =>
           prev.map((p) =>
             p.id === projectId
-              ? { ...p, messages: [...p.messages, errorBubble], updatedAt: new Date().toISOString() }
+              ? {
+                  ...p,
+                  messages: [...p.messages, errorBubble],
+                  updatedAt: new Date().toISOString(),
+                }
               : p
           )
         );
@@ -426,9 +435,8 @@ export default function App() {
     },
     [
       activeBlueprint,
-      activeProject.id,
-      activeProject.messages,
-      activeProject.versions,
+      activeProject,
+      hasServerKey,
       isGenerating,
       persistProjectCloud,
       presets,
@@ -460,7 +468,7 @@ export default function App() {
   const handleSelfHealError = useCallback(
     (errorMsg: string) => {
       void runRevision({
-        text: `Önizleme ekranında hata tespit edildi (${errorMsg.slice(0, 120)}). Lütfen hatayı düzelt ve kararlı blueprint görünümüne dön.`,
+        text: `Önizleme hatasını düzelt: ${errorMsg.slice(0, 120)}`,
         inputType: 'text',
       });
     },
@@ -468,59 +476,59 @@ export default function App() {
   );
 
   return (
-    <div className="h-screen w-screen flex flex-col overflow-hidden studio-canvas text-slate-100">
-      {/* Top Executive Header */}
+    <div className="h-screen w-screen flex flex-col overflow-hidden bg-[#09090b] text-zinc-100">
+      {/* Single 48px Studio Header */}
       <HeaderBar
         clientName={activeProject.clientName}
-        projectName={activeProject.projectName}
-        sector={activeProject.sector}
-        activeVersionLabel={activeVersion.label}
-        activeVersionNumber={activeVersion.versionNumber}
+        versions={activeProject.versions}
+        activeVersion={activeVersion}
+        onSelectVersion={handleSelectVersion}
+        viewMode={viewMode}
+        onViewModeChange={setViewMode}
         sidebarOpen={sidebarOpen}
         onToggleSidebar={() => setSidebarOpen((s) => !s)}
         isLiveGemini={isLiveGemini}
-        firebaseStatus={firebaseStatus}
+        hasServerKey={hasServerKey}
+        geminiApiKey={settings.geminiApiKey}
+        geminiModel={settings.geminiModel}
+        onUpdateGemini={handleUpdateGemini}
+        isFullscreen={isFullscreen}
+        onToggleFullscreen={() => setIsFullscreen((f) => !f)}
+        firebaseConnected={firebaseStatus === 'connected'}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenExport={() => setExportOpen(true)}
         isGenerating={isGenerating}
       />
 
-      {/* Main Studio Workspace */}
+      {/* Main Workspace */}
       <div className="flex-1 min-h-0 flex overflow-hidden relative">
-        {/* Left Collapsible Client Projects Sidebar */}
         {!isFullscreen && (
           <Sidebar
             open={sidebarOpen}
             onClose={() => setSidebarOpen(false)}
             projects={projects}
             activeProjectId={activeProject.id}
-            onSelectProject={(id) => {
-              setActiveProjectId(id);
-            }}
+            onSelectProject={setActiveProjectId}
             onCreateNewProject={handleCreateNewProject}
             onDeleteProject={handleDeleteProject}
             presets={presets}
           />
         )}
 
-        {/* Chat Command Center */}
         {!isFullscreen && (
-          <div className="w-[360px] lg:w-[400px] xl:w-[430px] shrink-0 h-full min-h-0 flex flex-col">
+          <div className="w-[330px] lg:w-[356px] xl:w-[376px] shrink-0 h-full min-h-0 flex flex-col">
             <ChatPanel
               messages={activeProject.messages}
               versions={activeProject.versions}
               activeVersionId={activeProject.activeVersionId}
               isGenerating={isGenerating}
-              isLiveGemini={isLiveGemini}
               onSendText={handleSendText}
               onSendVoice={handleSendVoice}
               onSelectVersion={handleSelectVersion}
-              onOpenSettings={() => setSettingsOpen(true)}
             />
           </div>
         )}
 
-        {/* Live Interactive Preview Stage */}
         <main className="flex-1 min-w-0 h-full min-h-0 relative stage-grid overflow-hidden flex flex-col">
           <PreviewStage
             blueprint={activeBlueprint}
@@ -535,16 +543,15 @@ export default function App() {
         </main>
       </div>
 
-      {/* Settings Modal */}
       <SettingsModal
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
         settings={settings}
         onSaveSettings={handleSaveSettings}
         firebaseStatus={firebaseStatus}
+        hasServerKey={hasServerKey}
       />
 
-      {/* Production Export Modal */}
       <ExportModal
         open={exportOpen}
         onClose={() => setExportOpen(false)}

@@ -10,7 +10,9 @@ import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const DEFAULT_DIST_DIR = path.resolve(__dirname, '..', 'dist');
+const PROJECT_ROOT = path.resolve(__dirname, '..');
+const DEFAULT_DIST_DIR = path.resolve(PROJECT_ROOT, 'dist');
+const DEFAULT_ENV_FILE = path.resolve(PROJECT_ROOT, '.env');
 const HOST = '127.0.0.1';
 const DEFAULT_PORT = Number(process.env.PORT) || 4317;
 const MAX_BODY_BYTES = 30 * 1024 * 1024; // 30 MB (supports multimodal audio + export bundles)
@@ -319,8 +321,64 @@ export function extractJsonObject(raw) {
   throw new Error('Gemini yanıtından geçerli bir JSON nesnesi ayıklanamadı.');
 }
 
-async function handleGeminiGenerate(body) {
-  const apiKey = validateApiKey(body?.apiKey);
+/**
+ * Minimal zero-dependency .env parser that returns key-value pairs
+ * without mutating process.env. Never throws if the file is missing.
+ */
+export function parseEnvContent(content) {
+  const vars = {};
+  if (typeof content !== 'string') return vars;
+  for (const rawLine of content.split(/\r?\n/)) {
+    let line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    if (line.startsWith('export ')) line = line.slice(7).trim();
+    const eqIdx = line.indexOf('=');
+    if (eqIdx <= 0) continue;
+    const key = line.slice(0, eqIdx).trim();
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) continue;
+    let val = line.slice(eqIdx + 1).trim();
+    if (
+      (val.startsWith('"') && val.endsWith('"') && val.length >= 2) ||
+      (val.startsWith("'") && val.endsWith("'") && val.length >= 2)
+    ) {
+      val = val.slice(1, -1);
+    } else {
+      const commentIdx = val.indexOf(' #');
+      if (commentIdx !== -1) val = val.slice(0, commentIdx).trim();
+    }
+    vars[key] = val;
+  }
+  return vars;
+}
+
+export function resolveServerGeminiKey(envFile = DEFAULT_ENV_FILE, env = process.env) {
+  let fileVars = {};
+  try {
+    if (envFile && fs.existsSync(envFile) && fs.statSync(envFile).isFile()) {
+      fileVars = parseEnvContent(fs.readFileSync(envFile, 'utf8'));
+    }
+  } catch {
+    // Ignore unreadable .env safely without leaking details
+  }
+  const candidates = [
+    fileVars.GEMINI_API_KEY,
+    fileVars.GOOGLE_API_KEY,
+    env?.GEMINI_API_KEY,
+    env?.GOOGLE_API_KEY,
+  ];
+  for (const candidate of candidates) {
+    if (typeof candidate === 'string' && candidate.trim()) {
+      return candidate.trim();
+    }
+  }
+  return '';
+}
+
+async function handleGeminiGenerate(body, envFile = DEFAULT_ENV_FILE) {
+  const rawKey = typeof body?.apiKey === 'string' && body.apiKey.trim()
+    ? body.apiKey
+    : resolveServerGeminiKey(envFile);
+  const apiKey = validateApiKey(rawKey);
   const model = validateModelName(body?.model);
   const url = `${GEMINI_API_BASE}/${model}:generateContent`;
 
@@ -441,8 +499,11 @@ async function handleGeminiGenerate(body) {
   return { assistantMessage, transcript, versionLabel, changeTags, blueprintJson };
 }
 
-async function handleCheckGemini(body) {
-  const apiKey = validateApiKey(body?.apiKey);
+async function handleCheckGemini(body, envFile = DEFAULT_ENV_FILE) {
+  const rawKey = typeof body?.apiKey === 'string' && body.apiKey.trim()
+    ? body.apiKey
+    : resolveServerGeminiKey(envFile);
+  const apiKey = validateApiKey(rawKey);
   const model = validateModelName(body?.model);
   const url = `${GEMINI_API_BASE}/${model}:generateContent`;
 
@@ -578,7 +639,11 @@ function serveStaticFile(req, res, pathname, distDir) {
   fs.createReadStream(fileToServe).pipe(res);
 }
 
-export function createBridgeServer({ distDir = DEFAULT_DIST_DIR, storageDir = getStorageDir() } = {}) {
+export function createBridgeServer({
+  distDir = DEFAULT_DIST_DIR,
+  storageDir = getStorageDir(),
+  envFile = DEFAULT_ENV_FILE,
+} = {}) {
   const server = http.createServer(async (req, res) => {
     const addr = server.address();
     const serverPort = addr && typeof addr === 'object' ? addr.port : DEFAULT_PORT;
@@ -653,16 +718,22 @@ export function createBridgeServer({ distDir = DEFAULT_DIST_DIR, storageDir = ge
           return;
         }
 
+        if (method === 'GET' && pathname === '/api/gemini-status') {
+          const hasServerKey = Boolean(resolveServerGeminiKey(envFile));
+          sendJson(res, 200, { hasServerKey }, corsHeaders);
+          return;
+        }
+
         if (method === 'POST' && pathname === '/api/gemini') {
           const body = await readJsonBody(req);
-          const result = await handleGeminiGenerate(body);
+          const result = await handleGeminiGenerate(body, envFile);
           sendJson(res, 200, result, corsHeaders);
           return;
         }
 
         if (method === 'POST' && pathname === '/api/check-gemini') {
           const body = await readJsonBody(req);
-          const result = await handleCheckGemini(body);
+          const result = await handleCheckGemini(body, envFile);
           sendJson(res, 200, result, corsHeaders);
           return;
         }

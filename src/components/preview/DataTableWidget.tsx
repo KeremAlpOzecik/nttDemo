@@ -20,8 +20,8 @@ function getBadgeClasses(rawValue: string, isDark: boolean): string {
     val.includes('onay')
   ) {
     return isDark
-      ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
-      : 'bg-emerald-50 text-emerald-700 border-emerald-200';
+      ? 'bg-emerald-500/10 text-emerald-400'
+      : 'bg-emerald-50 text-emerald-700';
   }
   if (
     val.includes('kritik') ||
@@ -31,8 +31,8 @@ function getBadgeClasses(rawValue: string, isDark: boolean): string {
     val.includes('sorun')
   ) {
     return isDark
-      ? 'bg-rose-500/15 text-rose-300 border-rose-500/30'
-      : 'bg-rose-50 text-rose-700 border-rose-200';
+      ? 'bg-rose-500/10 text-rose-400'
+      : 'bg-rose-50 text-rose-700';
   }
   if (
     val.includes('hazırlan') ||
@@ -42,12 +42,12 @@ function getBadgeClasses(rawValue: string, isDark: boolean): string {
     val.includes('kismi')
   ) {
     return isDark
-      ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
-      : 'bg-amber-50 text-amber-700 border-amber-200';
+      ? 'bg-amber-500/10 text-amber-400'
+      : 'bg-amber-50 text-amber-700';
   }
   return isDark
-    ? 'bg-sky-500/15 text-sky-300 border-sky-500/30'
-    : 'bg-sky-50 text-sky-700 border-sky-200';
+    ? 'bg-white/[0.06] text-zinc-300'
+    : 'bg-zinc-100 text-zinc-700';
 }
 
 interface DataTableWidgetProps {
@@ -124,21 +124,22 @@ export const DataTableWidget: React.FC<DataTableWidgetProps> = ({
   return (
     <div
       className={`border ${RADIUS_CLASS[theme.borderRadius]} ${compact ? 'p-3' : 'p-4'} ${
-        isDark ? 'border-white/[0.08] shadow-lg shadow-black/20' : 'border-slate-200/90 shadow-sm'
+        isDark ? 'border-white/[0.07]' : 'border-zinc-200/90'
       }`}
-      style={{
-        backgroundColor: isDark ? `${theme.surface}E6` : theme.surface,
-      }}
+      style={{ backgroundColor: theme.surface }}
     >
       <div className="mb-3 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
-          <h3 className={`truncate font-semibold ${compact ? 'text-xs' : 'text-sm'}`} style={{ color: theme.text }}>
+          <h3
+            className={`truncate font-semibold tracking-tight ${compact ? 'text-xs' : 'text-sm'}`}
+            style={{ color: theme.text }}
+          >
             {table.title}
           </h3>
           {table.subtitle && (
             <p
-              className={`mt-0.5 truncate ${compact ? 'text-[10px]' : 'text-xs'}`}
-              style={{ color: isDark ? 'rgba(203,213,225,0.6)' : 'rgba(15,23,42,0.55)' }}
+              className={`mt-0.5 truncate ${compact ? 'text-[10px]' : 'text-[11px]'}`}
+              style={{ color: isDark ? '#71717a' : '#64748b' }}
             >
               {table.subtitle}
             </p>
@@ -146,10 +147,10 @@ export const DataTableWidget: React.FC<DataTableWidgetProps> = ({
         </div>
 
         {table.searchable !== false && (
-          <div className="relative w-full sm:w-56">
+          <div className="relative w-full sm:w-52">
             <Search
               className={`pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 ${
-                isDark ? 'text-slate-400' : 'text-slate-500'
+                isDark ? 'text-zinc-500' : 'text-zinc-400'
               }`}
             />
             <input
@@ -159,8 +160,8 @@ export const DataTableWidget: React.FC<DataTableWidgetProps> = ({
               placeholder="Ara..."
               className={`w-full rounded-lg border py-1.5 pl-8 pr-3 text-xs outline-none transition-colors ${
                 isDark
-                  ? 'border-white/10 bg-white/[0.04] text-slate-100 placeholder:text-slate-500 focus:border-white/25'
-                  : 'border-slate-200 bg-slate-50 text-slate-900 placeholder:text-slate-400 focus:border-slate-400'
+                  ? 'border-white/[0.08] bg-white/[0.03] text-zinc-100 placeholder:text-zinc-600 focus:border-white/[0.18]'
+                  : 'border-zinc-200 bg-zinc-50 text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-400'
               }`}
             />
           </div>
@@ -176,14 +177,15 @@ export const DataTableWidget: React.FC<DataTableWidgetProps> = ({
                 key={opt}
                 type="button"
                 onClick={() => setStatusFilter(opt)}
-                className={`rounded-full border px-2.5 py-0.5 text-[10px] font-semibold transition-all ${
+                className={`rounded-md px-2 py-0.5 text-[10px] font-medium transition-colors ${
                   active
-                    ? 'border-transparent text-white shadow-sm'
+                    ? isDark
+                      ? 'bg-white/[0.12] text-white'
+                      : 'bg-zinc-900 text-white'
                     : isDark
-                      ? 'border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/[0.07]'
-                      : 'border-slate-200 bg-slate-100 text-slate-600 hover:bg-slate-200/70'
+                      ? 'bg-white/[0.03] text-zinc-400 hover:bg-white/[0.07] hover:text-zinc-200'
+                      : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200/70'
                 }`}
-                style={active ? { backgroundColor: theme.primary } : undefined}
               >
                 {opt}
               </button>
@@ -194,14 +196,13 @@ export const DataTableWidget: React.FC<DataTableWidgetProps> = ({
 
       {processedRows.length === 0 ? (
         <div
-          className={`rounded-xl border border-dashed py-8 text-center text-xs ${
-            isDark ? 'border-white/10 text-slate-400' : 'border-slate-200 text-slate-500'
+          className={`rounded-lg border border-dashed py-8 text-center text-xs ${
+            isDark ? 'border-white/[0.08] text-zinc-500' : 'border-zinc-200 text-zinc-500'
           }`}
         >
-          Filtreyle eşleşen kayıt bulunamadı.
+          Eşleşen kayıt yok.
         </div>
       ) : compact ? (
-        /* Mobile-compact card view */
         <div className="space-y-2">
           {processedRows.map((row, rIdx) => {
             const primaryCol = table.columns[1] || table.columns[0];
@@ -212,27 +213,24 @@ export const DataTableWidget: React.FC<DataTableWidgetProps> = ({
             return (
               <div
                 key={`m-row-${rIdx}`}
-                className={`rounded-xl border p-2.5 ${
-                  isDark ? 'border-white/[0.07] bg-white/[0.025]' : 'border-slate-200 bg-slate-50/70'
+                className={`rounded-lg border p-2.5 ${
+                  isDark ? 'border-white/[0.06] bg-white/[0.02]' : 'border-zinc-200 bg-zinc-50/70'
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <p className="truncate text-xs font-semibold" style={{ color: theme.text }}>
+                    <p className="truncate text-xs font-medium" style={{ color: theme.text }}>
                       {String(row[primaryCol.key] ?? '')}
                     </p>
                     {idCol && idCol.key !== primaryCol.key && (
-                      <p
-                        className="text-[10px]"
-                        style={{ color: isDark ? 'rgba(148,163,184,0.8)' : 'rgba(71,85,105,0.8)' }}
-                      >
+                      <p className="text-[10px] text-zinc-500">
                         {String(row[idCol.key] ?? '')}
                       </p>
                     )}
                   </div>
                   {badgeCol && (
                     <span
-                      className={`shrink-0 rounded-full border px-2 py-0.5 text-[9px] font-semibold ${getBadgeClasses(
+                      className={`shrink-0 rounded-md px-1.5 py-0.5 text-[9px] font-medium ${getBadgeClasses(
                         String(row[badgeCol.key] ?? ''),
                         isDark
                       )}`}
@@ -245,10 +243,7 @@ export const DataTableWidget: React.FC<DataTableWidgetProps> = ({
                   <div className="mt-2 grid grid-cols-2 gap-x-2 gap-y-1">
                     {secondaryCols.slice(0, 4).map((col) => (
                       <div key={col.key} className="min-w-0">
-                        <span
-                          className="block truncate text-[9px]"
-                          style={{ color: isDark ? 'rgba(148,163,184,0.7)' : 'rgba(100,116,139,0.85)' }}
-                        >
+                        <span className="block truncate text-[9px] text-zinc-500">
                           {col.label}
                         </span>
                         <span
@@ -266,13 +261,12 @@ export const DataTableWidget: React.FC<DataTableWidgetProps> = ({
           })}
         </div>
       ) : (
-        /* Desktop sortable table */
         <div className="overflow-x-auto">
           <table className="w-full min-w-[600px] border-collapse text-left text-xs">
             <thead>
               <tr
                 className={`border-b ${
-                  isDark ? 'border-white/[0.08] text-slate-400' : 'border-slate-200 text-slate-500'
+                  isDark ? 'border-white/[0.07] text-zinc-500' : 'border-zinc-200 text-zinc-500'
                 }`}
               >
                 {table.columns.map((col) => {
@@ -283,16 +277,16 @@ export const DataTableWidget: React.FC<DataTableWidgetProps> = ({
                         ? 'text-center'
                         : 'text-left';
                   return (
-                    <th key={col.key} className={`whitespace-nowrap px-3 py-2.5 font-semibold ${alignClass}`}>
+                    <th key={col.key} className={`whitespace-nowrap px-3 py-2 font-medium ${alignClass}`}>
                       <button
                         type="button"
                         onClick={() => handleSort(col.key)}
                         className={`inline-flex items-center gap-1 transition-colors ${
-                          isDark ? 'hover:text-slate-200' : 'hover:text-slate-900'
+                          isDark ? 'hover:text-zinc-200' : 'hover:text-zinc-900'
                         }`}
                       >
                         {col.label}
-                        <ArrowUpDown className={`h-3 w-3 ${sortKey === col.key ? 'opacity-100' : 'opacity-40'}`} />
+                        <ArrowUpDown className={`h-3 w-3 ${sortKey === col.key ? 'opacity-100' : 'opacity-35'}`} />
                       </button>
                     </th>
                   );
@@ -305,8 +299,8 @@ export const DataTableWidget: React.FC<DataTableWidgetProps> = ({
                   key={`d-row-${rIdx}`}
                   className={`border-b transition-colors last:border-b-0 ${
                     isDark
-                      ? 'border-white/[0.05] hover:bg-white/[0.035]'
-                      : 'border-slate-100 hover:bg-slate-50'
+                      ? 'border-white/[0.04] hover:bg-white/[0.025]'
+                      : 'border-zinc-100 hover:bg-zinc-50'
                   }`}
                 >
                   {table.columns.map((col) => {
@@ -325,7 +319,7 @@ export const DataTableWidget: React.FC<DataTableWidgetProps> = ({
                       >
                         {col.isBadge ? (
                           <span
-                            className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-semibold ${getBadgeClasses(
+                            className={`inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-medium ${getBadgeClasses(
                               val,
                               isDark
                             )}`}

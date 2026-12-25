@@ -10,6 +10,8 @@ import {
   createBridgeServer,
   extractHistoryText,
   extractJsonObject,
+  parseEnvContent,
+  resolveServerGeminiKey,
   sanitizeKey,
   sanitizeSlug,
 } from './localBridgeServer.mjs';
@@ -21,7 +23,8 @@ const testDistDir = path.join(tmpBase, 'dist');
 fs.mkdirSync(testDistDir, { recursive: true });
 fs.writeFileSync(path.join(testDistDir, 'index.html'), '<!doctype html><html><body>PitchForge</body></html>', 'utf8');
 
-const server = createBridgeServer({ distDir: testDistDir, storageDir });
+const missingEnvFile = path.join(tmpBase, 'missing.env');
+const server = createBridgeServer({ distDir: testDistDir, storageDir, envFile: missingEnvFile });
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 const { port } = server.address();
 const base = `http://127.0.0.1:${port}`;
@@ -208,7 +211,7 @@ try {
   const travStatic = await fetch(`${base}/..%2fpackage.json`);
   assert.equal(travStatic.status, 403);
 
-  // 10. Helpers check
+  // 10. Helpers & .env Gemini status check
   assert.equal(extractHistoryText({ role: 'model', text: '  Merhaba  ' }), 'Merhaba');
   assert.equal(extractHistoryText({ role: 'user', content: 'Selam' }), 'Selam');
   assert.equal(extractHistoryText({ role: 'user' }), '');
@@ -218,7 +221,66 @@ try {
   assert.ok(extractJsonObject('```json\n{"ok":true}\n```').includes('"ok":true'));
   assert.ok(extractJsonObject('prefix {"a":1} suffix').includes('"a":1'));
 
-  console.log('PASS: server/test-bridge.mjs (10/10 groups)');
+  // 11. /api/gemini-status false when unconfigured + .env parsing & fallback without key echo
+  const prevGemini = process.env.GEMINI_API_KEY;
+  const prevGoogle = process.env.GOOGLE_API_KEY;
+  delete process.env.GEMINI_API_KEY;
+  delete process.env.GOOGLE_API_KEY;
+  try {
+    const statusOff = await fetch(`${base}/api/gemini-status`);
+    assert.equal(statusOff.status, 200);
+    assert.deepEqual(await statusOff.json(), { hasServerKey: false });
+
+    const parsed = parseEnvContent('# comment\n\nexport GEMINI_API_KEY="AIzaQuoted123"\nGOOGLE_API_KEY=\'AIzaGoogle456\'');
+    assert.equal(parsed.GEMINI_API_KEY, 'AIzaQuoted123');
+    assert.equal(parsed.GOOGLE_API_KEY, 'AIzaGoogle456');
+
+    const secretEnvFile = path.join(tmpBase, 'test.env');
+    const secretVal = 'AIzaServerSecret7890';
+    fs.writeFileSync(secretEnvFile, `# Test env\n\nGEMINI_API_KEY="${secretVal}"\n`, 'utf8');
+    assert.equal(resolveServerGeminiKey(secretEnvFile, {}), secretVal);
+
+    const envServer = createBridgeServer({ distDir: testDistDir, storageDir, envFile: secretEnvFile });
+    await new Promise((resolve) => envServer.listen(0, '127.0.0.1', resolve));
+    const envPort = envServer.address().port;
+    const envBase = `http://127.0.0.1:${envPort}`;
+    try {
+      const statusOn = await fetch(`${envBase}/api/gemini-status`);
+      assert.equal(statusOn.status, 200);
+      const statusText = await statusOn.text();
+      assert.deepEqual(JSON.parse(statusText), { hasServerKey: true });
+      assert.ok(!statusText.includes(secretVal), 'Server key must never appear in /api/gemini-status');
+
+      // Fallback uses server key (passes key check) and fails on invalid model WITHOUT echoing secret
+      const fallbackErr = await fetch(`${envBase}/api/gemini`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          apiKey: '',
+          model: 'bad?model=x',
+          prompt: 'test',
+          currentBlueprintJson: '{}',
+          history: [],
+        }),
+      });
+      assert.equal(fallbackErr.status, 400);
+      const fallbackText = await fallbackErr.text();
+      assert.ok(fallbackText.includes('model'), 'Should reach model validation via server key fallback');
+      assert.ok(!fallbackText.includes(secretVal), 'Server key must never leak in error response');
+
+      // GOOGLE_API_KEY fallback when GEMINI_API_KEY absent
+      const googleEnvFile = path.join(tmpBase, 'google.env');
+      fs.writeFileSync(googleEnvFile, "GOOGLE_API_KEY='AIzaGoogleOnly999'\n", 'utf8');
+      assert.equal(resolveServerGeminiKey(googleEnvFile, {}), 'AIzaGoogleOnly999');
+    } finally {
+      await new Promise((resolve) => envServer.close(resolve));
+    }
+  } finally {
+    if (prevGemini !== undefined) process.env.GEMINI_API_KEY = prevGemini;
+    if (prevGoogle !== undefined) process.env.GOOGLE_API_KEY = prevGoogle;
+  }
+
+  console.log('PASS: server/test-bridge.mjs (11/11 groups)');
 } finally {
   await new Promise((resolve) => server.close(resolve));
   fs.rmSync(tmpBase, { recursive: true, force: true });

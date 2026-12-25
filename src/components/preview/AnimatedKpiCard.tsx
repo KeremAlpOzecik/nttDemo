@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import type { KpiMetric, ThemeTokens } from '../../types/studio';
 
-const ICON_MAP: Record<KpiMetric['icon'], React.FC<{ className?: string; style?: React.CSSProperties }>> = {
+const ICON_MAP: Record<KpiMetric['icon'], React.FC<{ className?: string }>> = {
   trending: TrendingUp,
   package: Package,
   wallet: Wallet,
@@ -39,7 +39,6 @@ const RADIUS_CLASS: Record<ThemeTokens['borderRadius'], string> = {
 
 function formatAnimatedValue(target: string, progress: number): string {
   if (progress >= 1) return target;
-  // Find first numeric run (supports Turkish dot thousands and comma decimals)
   const match = target.match(/(\d[\d.,]*)/);
   if (!match || match.index === undefined) return target;
 
@@ -50,11 +49,9 @@ function formatAnimatedValue(target: string, progress: number): string {
   let decimals = 0;
 
   if (hasComma) {
-    const normalized = raw.replace(/\./g, '').replace(',', '.');
-    numeric = parseFloat(normalized);
+    numeric = parseFloat(raw.replace(/\./g, '').replace(',', '.'));
     decimals = (raw.split(',')[1] || '').length;
   } else if (hasDot && /\.\d{3}$/.test(raw)) {
-    // Turkish thousands separator like 1.284
     numeric = parseFloat(raw.replace(/\./g, ''));
     decimals = 0;
   } else {
@@ -99,18 +96,14 @@ export const AnimatedKpiCard: React.FC<AnimatedKpiCardProps> = ({
 
   useEffect(() => {
     let rafId = 0;
-    const duration = 650;
+    const duration = 520;
     const start = performance.now();
 
     const step = (now: number) => {
-      const elapsed = now - start;
-      const t = Math.min(1, elapsed / duration);
-      // Ease out cubic
+      const t = Math.min(1, (now - start) / duration);
       const eased = 1 - Math.pow(1 - t, 3);
       setDisplayValue(formatAnimatedValue(metric.value, eased));
-      if (t < 1) {
-        rafId = requestAnimationFrame(step);
-      }
+      if (t < 1) rafId = requestAnimationFrame(step);
     };
 
     rafId = requestAnimationFrame(step);
@@ -131,7 +124,7 @@ export const AnimatedKpiCard: React.FC<AnimatedKpiCardProps> = ({
     const max = Math.max(...spark);
     const span = max - min || 1;
     const width = 100;
-    const height = 28;
+    const height = 24;
     const points = spark.map((v, i) => {
       const x = (i / (spark.length - 1)) * width;
       const y = height - ((v - min) / span) * (height - 4) - 2;
@@ -144,54 +137,45 @@ export const AnimatedKpiCard: React.FC<AnimatedKpiCardProps> = ({
   const trendColors =
     metric.trend === 'up'
       ? isDark
-        ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/25'
-        : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+        ? 'text-emerald-400 bg-emerald-500/10'
+        : 'text-emerald-700 bg-emerald-50'
       : metric.trend === 'down'
         ? isDark
-          ? 'bg-amber-500/15 text-amber-300 border-amber-500/25'
-          : 'bg-amber-50 text-amber-700 border-amber-200'
+          ? 'text-amber-400 bg-amber-500/10'
+          : 'text-amber-700 bg-amber-50'
         : isDark
-          ? 'bg-slate-500/15 text-slate-300 border-slate-500/25'
-          : 'bg-slate-100 text-slate-600 border-slate-200';
+          ? 'text-zinc-400 bg-white/[0.05]'
+          : 'text-zinc-600 bg-zinc-100';
 
   const TrendIcon =
     metric.trend === 'up' ? ArrowUpRight : metric.trend === 'down' ? ArrowDownRight : Minus;
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 12 }}
+      initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.32, delay: Math.min(index * 0.05, 0.25), ease: [0.22, 1, 0.36, 1] }}
-      whileHover={compact ? undefined : { y: -2, transition: { duration: 0.16 } }}
-      className={`group relative overflow-hidden border transition-shadow ${RADIUS_CLASS[theme.borderRadius]} ${
+      transition={{ duration: 0.24, delay: Math.min(index * 0.04, 0.16), ease: [0.22, 1, 0.36, 1] }}
+      className={`border transition-colors ${RADIUS_CLASS[theme.borderRadius]} ${
         compact ? 'p-3' : splitCompact ? 'p-3.5' : 'p-4'
       } ${
         isDark
-          ? 'border-white/[0.08] hover:border-white/[0.16] shadow-lg shadow-black/20'
-          : 'border-slate-200/90 hover:border-slate-300 shadow-sm hover:shadow-md'
+          ? 'border-white/[0.07] hover:border-white/[0.13]'
+          : 'border-zinc-200/90 hover:border-zinc-300'
       }`}
-      style={{
-        backgroundColor: isDark ? `${theme.surface}E6` : theme.surface,
-      }}
+      style={{ backgroundColor: theme.surface }}
     >
-      {/* Subtle corner glow */}
-      <div
-        className="pointer-events-none absolute -right-8 -top-8 h-24 w-24 rounded-full opacity-15 blur-2xl transition-opacity group-hover:opacity-25"
-        style={{ backgroundColor: accent }}
-      />
-
-      <div className="relative flex items-start justify-between gap-2">
+      <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
           <p
             className={`font-medium leading-snug ${
               compact ? 'text-[10px]' : splitCompact ? 'text-[11px]' : 'text-xs'
             }`}
-            style={{ color: isDark ? 'rgba(226,232,240,0.72)' : 'rgba(15,23,42,0.65)' }}
+            style={{ color: isDark ? '#a1a1aa' : '#64748b' }}
           >
             {metric.label}
           </p>
           <p
-            className={`mt-1 whitespace-nowrap font-bold tracking-tight tabular-nums ${
+            className={`mt-1 whitespace-nowrap font-semibold tracking-tight tabular-nums ${
               compact ? 'text-[15px]' : splitCompact ? 'text-xl' : 'text-2xl'
             }`}
             style={{ color: theme.text }}
@@ -201,23 +185,22 @@ export const AnimatedKpiCard: React.FC<AnimatedKpiCardProps> = ({
         </div>
 
         <div
-          className={`flex shrink-0 items-center justify-center rounded-xl border ${
-            compact ? 'h-7 w-7' : splitCompact ? 'h-8 w-8' : 'h-9 w-9'
+          className={`flex shrink-0 items-center justify-center rounded-lg ${
+            compact ? 'h-6 w-6' : 'h-8 w-8'
           }`}
           style={{
-            backgroundColor: `${accent}1A`,
-            borderColor: `${accent}33`,
+            backgroundColor: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(15,23,42,0.04)',
             color: accent,
           }}
         >
-          <Icon className={compact ? 'h-3.5 w-3.5' : 'h-4 w-4'} />
+          <Icon className={compact ? 'h-3 w-3' : 'h-4 w-4'} />
         </div>
       </div>
 
-      <div className={`relative flex items-end justify-between gap-2 ${compact ? 'mt-2' : 'mt-3'}`}>
+      <div className={`flex items-end justify-between gap-2 ${compact ? 'mt-2' : 'mt-3'}`}>
         <span
-          className={`inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-full border font-semibold ${
-            compact ? 'px-1.5 py-0.5 text-[9px]' : 'px-2 py-0.5 text-[11px]'
+          className={`inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-md font-medium ${
+            compact ? 'px-1.5 py-0.5 text-[9px]' : 'px-1.5 py-0.5 text-[11px]'
           } ${trendColors}`}
         >
           <TrendIcon className={compact ? 'h-2.5 w-2.5' : 'h-3 w-3'} />
@@ -226,13 +209,13 @@ export const AnimatedKpiCard: React.FC<AnimatedKpiCardProps> = ({
 
         {spark && (
           <svg
-            viewBox="0 0 100 28"
-            className={`${compact ? 'h-4 w-10' : splitCompact ? 'h-6 w-16' : 'h-7 w-24'} min-w-0 shrink overflow-visible`}
+            viewBox="0 0 100 24"
+            className={`${compact ? 'h-4 w-10' : splitCompact ? 'h-5 w-16' : 'h-6 w-20'} min-w-0 shrink overflow-visible`}
             preserveAspectRatio="none"
           >
             <defs>
               <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor={accent} stopOpacity="0.38" />
+                <stop offset="0%" stopColor={accent} stopOpacity="0.26" />
                 <stop offset="100%" stopColor={accent} stopOpacity="0" />
               </linearGradient>
             </defs>
@@ -241,7 +224,7 @@ export const AnimatedKpiCard: React.FC<AnimatedKpiCardProps> = ({
               d={sparkPath}
               fill="none"
               stroke={accent}
-              strokeWidth={compact ? '2.2' : '2'}
+              strokeWidth={compact ? '2' : '1.75'}
               strokeLinecap="round"
               strokeLinejoin="round"
             />

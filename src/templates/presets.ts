@@ -4,33 +4,33 @@ import { PIPE_SALES_BLUEPRINT } from './pipeSalesPreset';
 export { PIPE_SALES_BLUEPRINT };
 
 export const MEDNOVA_CLINIC_BLUEPRINT: AppBlueprint = {
-  appName: 'MedNova Klinik',
-  clientName: 'MedNova Sağlık Grubu',
-  tagline: 'Randevu doluluğu, hekim performansı ve klinik gelir analitik platformu',
+  appName: 'MedNova',
+  clientName: 'MedNova Klinik',
+  tagline: 'Randevu ve gelir',
   domainPreview: 'yonetim.mednovaklinik.com.tr',
-  sector: 'Sağlık & Klinik Yönetimi',
+  sector: 'Sağlık & Klinik',
   theme: {
     primary: '#0D9488',
-    secondary: '#0284C7',
+    secondary: '#64748B',
     accent: '#10B981',
-    background: '#F1F5F9',
-    surface: '#FFFFFF',
-    text: '#0F172A',
+    background: '#f8fafc',
+    surface: '#ffffff',
+    text: '#0f172a',
     mode: 'light',
-    borderRadius: '2xl',
+    borderRadius: 'xl',
   },
   animationStyle: 'smooth',
   renderMode: 'blueprint',
   featuresSummary: [
-    'Günlük randevu, doluluk oranı ve hasta memnuniyeti takibi',
-    'Branş ve hekim bazlı gelir/muayene karşılaştırma grafikleri',
-    'Canlı Hızlı Randevu Oluşturma ve no-show uyarı merkezi',
+    'Günlük randevu ve doluluk oranı takibi',
+    'Branş ve hekim bazlı gelir analizi',
+    'Hızlı randevu formu ve uyarı merkezi',
   ],
   pages: [
     {
       id: 'klinik-ozet',
       title: 'Genel Bakış',
-      navLabel: 'Genel Bakış',
+      navLabel: 'Özet',
       icon: 'dashboard',
       kpis: [
         {
@@ -59,7 +59,7 @@ export const MEDNOVA_CLINIC_BLUEPRINT: AppBlueprint = {
         },
         {
           id: 'mn-gelir',
-          label: 'Aylık Klinik Geliri',
+          label: 'Aylık Gelir',
           value: '₺4,86M',
           numericValue: 4.86,
           unit: 'M₺',
@@ -71,7 +71,7 @@ export const MEDNOVA_CLINIC_BLUEPRINT: AppBlueprint = {
         },
         {
           id: 'mn-iptal',
-          label: 'İptal / Gelmedi',
+          label: 'İptal Oranı',
           value: '%4,1',
           numericValue: 4.1,
           unit: '%',
@@ -85,8 +85,8 @@ export const MEDNOVA_CLINIC_BLUEPRINT: AppBlueprint = {
       charts: [
         {
           id: 'mn-chart-gelir',
-          title: 'Aylık Gelir & Hasta Trafiği',
-          subtitle: 'Son 6 ay poliklinik gelir gelişimi (Milyon ₺)',
+          title: 'Gelir Trendi',
+          subtitle: 'Aylık Gelir (M₺)',
           type: 'area',
           xKey: 'ay',
           colSpan: 1,
@@ -106,7 +106,7 @@ export const MEDNOVA_CLINIC_BLUEPRINT: AppBlueprint = {
         {
           id: 'mn-chart-brans',
           title: 'Branş Dağılımı',
-          subtitle: 'Toplam muayenelerin branşlara göre payı (%)',
+          subtitle: 'Muayene Payı (%)',
           type: 'pie',
           xKey: 'brans',
           colSpan: 1,
@@ -122,15 +122,15 @@ export const MEDNOVA_CLINIC_BLUEPRINT: AppBlueprint = {
       ],
       table: {
         id: 'mn-tbl-randevular',
-        title: 'Bugünkü Randevu Akışı',
-        subtitle: 'Aktif poliklinik muayene ve onay durumları',
+        title: 'Bugünkü Randevular',
+        subtitle: 'Muayene akışı',
         searchable: true,
         columns: [
           { key: 'saat', label: 'Saat', align: 'center' },
           { key: 'hasta', label: 'Hasta', align: 'left' },
           { key: 'doktor', label: 'Hekim', align: 'left' },
           { key: 'brans', label: 'Branş', align: 'left' },
-          { key: 'ucret', label: 'İşlem Tutarı', align: 'right' },
+          { key: 'ucret', label: 'Ücret', align: 'right' },
           { key: 'durum', label: 'Durum', align: 'center', isBadge: true },
         ],
         rows: [
@@ -178,32 +178,32 @@ export const MEDNOVA_CLINIC_BLUEPRINT: AppBlueprint = {
       },
       quickAction: {
         id: 'mn-qa-randevu',
-        label: 'Yeni Randevu Kaydı',
-        description: 'Poliklinik takvimine anında hasta randevusu ekleyin.',
-        buttonText: 'Randevuyu Onayla',
+        label: 'Yeni Randevu',
+        description: 'Takvime hasta randevusu ekleyin.',
+        buttonText: 'Onayla',
         fields: [
-          { name: 'hasta', label: 'Hasta Adı', type: 'text', placeholder: 'Örn: Canan Tekin' },
+          { name: 'hasta', label: 'Hasta Adı', type: 'text', placeholder: 'Canan Tekin' },
           {
             name: 'brans',
             label: 'Branş',
             type: 'select',
             options: ['Kardiyoloji', 'Dermatoloji', 'Ortopedi', 'Dahiliye', 'Diş & Estetik'],
           },
-          { name: 'doktor', label: 'Hekim', type: 'text', placeholder: 'Örn: Doç. Dr. Emre Aydın' },
-          { name: 'ucret', label: 'Tahmini Ücret', type: 'text', placeholder: 'Örn: ₺2.900' },
+          { name: 'doktor', label: 'Hekim', type: 'text', placeholder: 'Doç. Dr. Emre Aydın' },
+          { name: 'ucret', label: 'Ücret', type: 'text', placeholder: '₺2.900' },
           { name: 'durum', label: 'Durum', type: 'select', options: ['Beklemede', 'Hazırlanıyor', 'Tamamlandı'] },
         ],
       },
     },
     {
       id: 'hekim-performans',
-      title: 'Hekim & Branş Performansı',
+      title: 'Hekim Performansı',
       navLabel: 'Hekimler',
       icon: 'chart',
       kpis: [
         {
           id: 'mn-memnuniyet',
-          label: 'Hasta Memnuniyeti',
+          label: 'Memnuniyet',
           value: '4,8 / 5',
           delta: '+0,2 puan',
           trend: 'up',
@@ -213,7 +213,7 @@ export const MEDNOVA_CLINIC_BLUEPRINT: AppBlueprint = {
         },
         {
           id: 'mn-ort-muayene',
-          label: 'Ort. Muayene Süresi',
+          label: 'Ort. Muayene',
           value: '22 dk',
           delta: '-2 dk',
           trend: 'up',
@@ -223,7 +223,7 @@ export const MEDNOVA_CLINIC_BLUEPRINT: AppBlueprint = {
         },
         {
           id: 'mn-tekrar-oran',
-          label: 'Tekrar Gelen Hasta',
+          label: 'Tekrar Hasta',
           value: '%64,5',
           delta: '+5,2 puan',
           trend: 'up',
@@ -233,26 +233,26 @@ export const MEDNOVA_CLINIC_BLUEPRINT: AppBlueprint = {
         },
         {
           id: 'mn-aktif-hekim',
-          label: 'Aktif Uzman Hekim',
+          label: 'Uzman Hekim',
           value: '18',
           delta: '+2 yeni',
           trend: 'up',
           icon: 'activity',
           sparkline: [14, 14, 15, 16, 16, 17, 18],
-          highlightColor: '#8B5CF6',
+          highlightColor: '#0D9488',
         },
       ],
       charts: [
         {
           id: 'mn-chart-hekim',
-          title: 'Hekim Bazlı Muayene & Gelir',
-          subtitle: 'Aylık hasta sayısı karşılaştırması',
+          title: 'Hekim Muayene Sayısı',
+          subtitle: 'Aylık Karşılaştırma',
           type: 'bar',
           xKey: 'hekim',
           colSpan: 2,
           series: [
-            { key: 'muayene', label: 'Muayene Sayısı', color: '#0D9488' },
-            { key: 'kontrol', label: 'Kontrol Muayenesi', color: '#0284C7' },
+            { key: 'muayene', label: 'Muayene', color: '#0D9488' },
+            { key: 'kontrol', label: 'Kontrol', color: '#0284C7' },
           ],
           data: [
             { hekim: 'Dr. Emre A.', muayene: 312, kontrol: 98 },
@@ -266,13 +266,13 @@ export const MEDNOVA_CLINIC_BLUEPRINT: AppBlueprint = {
     },
     {
       id: 'klinik-uyarilar',
-      title: 'Operasyon & Uyarılar',
+      title: 'Uyarılar',
       navLabel: 'Uyarılar',
       icon: 'alerts',
       kpis: [
         {
           id: 'mn-bekleyen-sonuc',
-          label: 'Onay Bekleyen Tetkik',
+          label: 'Bekleyen Tetkik',
           value: '14',
           delta: '-6 bugün',
           trend: 'up',
@@ -281,7 +281,7 @@ export const MEDNOVA_CLINIC_BLUEPRINT: AppBlueprint = {
         },
         {
           id: 'mn-sms-hatirlatma',
-          label: 'SMS Hatırlatma Başarısı',
+          label: 'SMS Başarısı',
           value: '%98,4',
           delta: '+1,1%',
           trend: 'up',
@@ -293,22 +293,22 @@ export const MEDNOVA_CLINIC_BLUEPRINT: AppBlueprint = {
         {
           id: 'mn-al-1',
           severity: 'warning',
-          title: 'Kardiyoloji 2. Oda Kalibrasyon Hatırlatması',
-          description: 'EKG cihazının periyodik bakım tarihi 3 gün içinde dolacaktır.',
+          title: 'Kardiyoloji 2. Oda Kalibrasyon',
+          description: 'EKG cihazı periyodik bakımı 3 gün içinde dolacak.',
           timestamp: '20 dk önce',
         },
         {
           id: 'mn-al-2',
           severity: 'info',
-          title: 'Yarın Sabah Randevu Yoğunluğu',
-          description: '09:00–12:00 aralığında tüm branşlarda doluluk oranı %96 seviyesine ulaştı.',
-          timestamp: '1 saat önce',
+          title: 'Sabah Randevu Yoğunluğu',
+          description: '09:00–12:00 doluluk oranı %96.',
+          timestamp: '1 sa önce',
         },
         {
           id: 'mn-al-3',
           severity: 'success',
-          title: 'Aralık Hasta Anketi Rekoru',
-          description: 'Son 7 günde 412 hastadan ortalama 4,84/5 memnuniyet puanı alındı.',
+          title: 'Hasta Anketi Rekoru',
+          description: '412 yanıt ortalaması 4,84/5.',
           timestamp: 'Bugün 08:40',
         },
       ],
@@ -318,16 +318,16 @@ export const MEDNOVA_CLINIC_BLUEPRINT: AppBlueprint = {
 
 export const VELOLOJISTIK_BLUEPRINT: AppBlueprint = {
   appName: 'VeloLojistik',
-  clientName: 'VeloLojistik Taşımacılık A.Ş.',
-  tagline: 'Filo telemetrisi, rota kârlılığı ve yakıt verimliliği kontrol merkezi',
+  clientName: 'VeloLojistik A.Ş.',
+  tagline: 'Filo ve yakıt kontrolü',
   domainPreview: 'filo.velolojistik.com.tr',
-  sector: 'Lojistik & Filo Yönetimi',
+  sector: 'Lojistik & Filo',
   theme: {
     primary: '#F59E0B',
-    secondary: '#6366F1',
+    secondary: '#64748B',
     accent: '#10B981',
-    background: '#09090B',
-    surface: '#18181B',
+    background: '#09090b',
+    surface: '#131316',
     text: '#FAFAFA',
     mode: 'dark',
     borderRadius: 'lg',
@@ -335,15 +335,15 @@ export const VELOLOJISTIK_BLUEPRINT: AppBlueprint = {
   animationStyle: 'snappy',
   renderMode: 'blueprint',
   featuresSummary: [
-    'Aktif araç filosu, zamanında teslimat ve günlük km takibi',
-    'Koridor bazlı yakıt tüketimi ve sefer kârlılık analizleri',
-    'Canlı Hızlı Sefer Planlama ve araç bakım uyarı merkezi',
+    'Aktif araç ve zamanında teslimat takibi',
+    'Koridor bazlı yakıt verimliliği analizi',
+    'Hızlı sefer atama ve bakım uyarıları',
   ],
   pages: [
     {
       id: 'filo-ozeti',
       title: 'Filo Özeti',
-      navLabel: 'Filo Özeti',
+      navLabel: 'Filo',
       icon: 'dashboard',
       kpis: [
         {
@@ -372,7 +372,7 @@ export const VELOLOJISTIK_BLUEPRINT: AppBlueprint = {
         },
         {
           id: 'vl-yakit',
-          label: 'Ort. Yakıt Tüketimi',
+          label: 'Yakıt Tüketimi',
           value: '28,6 L',
           numericValue: 28.6,
           unit: 'L/100km',
@@ -380,11 +380,11 @@ export const VELOLOJISTIK_BLUEPRINT: AppBlueprint = {
           trend: 'down',
           icon: 'activity',
           sparkline: [31.2, 30.8, 30.1, 29.8, 29.4, 28.9, 28.6],
-          highlightColor: '#6366F1',
+          highlightColor: '#F59E0B',
         },
         {
           id: 'vl-ciro',
-          label: 'Aylık Navlun Geliri',
+          label: 'Navlun Geliri',
           value: '₺11,7M',
           numericValue: 11.7,
           unit: 'M₺',
@@ -398,14 +398,14 @@ export const VELOLOJISTIK_BLUEPRINT: AppBlueprint = {
       charts: [
         {
           id: 'vl-chart-sefer',
-          title: 'Haftalık Sefer & Navlun Performansı',
-          subtitle: 'Tamamlanan sefer sayısı ve yakıt maliyeti dengesi',
+          title: 'Haftalık Seferler',
+          subtitle: 'Gerçekleşen / Plan',
           type: 'composed',
           xKey: 'gun',
           colSpan: 2,
           series: [
-            { key: 'sefer', label: 'Tamamlanan Sefer', color: '#F59E0B' },
-            { key: 'hedef', label: 'Planlanan', color: '#6366F1' },
+            { key: 'sefer', label: 'Tamamlanan', color: '#F59E0B' },
+            { key: 'hedef', label: 'Planlanan', color: '#52525B' },
           ],
           data: [
             { gun: 'Pzt', sefer: 42, hedef: 40 },
@@ -420,15 +420,15 @@ export const VELOLOJISTIK_BLUEPRINT: AppBlueprint = {
       ],
       table: {
         id: 'vl-tbl-seferler',
-        title: 'Canlı Sefer Takibi',
-        subtitle: 'Yolda ve planlamada olan araçların anlık durumu',
+        title: 'Aktif Seferler',
+        subtitle: 'Yoldaki araçlar',
         searchable: true,
         columns: [
           { key: 'plaka', label: 'Plaka', align: 'center' },
           { key: 'surucu', label: 'Sürücü', align: 'left' },
           { key: 'guzergah', label: 'Güzergah', align: 'left' },
           { key: 'yuk', label: 'Yük', align: 'right' },
-          { key: 'varis', label: 'Tahmini Varış', align: 'center' },
+          { key: 'varis', label: 'Varış', align: 'center' },
           { key: 'durum', label: 'Durum', align: 'center', isBadge: true },
         ],
         rows: [
@@ -476,32 +476,32 @@ export const VELOLOJISTIK_BLUEPRINT: AppBlueprint = {
       },
       quickAction: {
         id: 'vl-qa-sefer',
-        label: 'Yeni Sefer Ata',
-        description: 'Boştaki bir araca anında yeni güzergah ve yük tanımlayın.',
-        buttonText: 'Seferi Başlat',
+        label: 'Sefer Ata',
+        description: 'Boş araca güzergah tanımlayın.',
+        buttonText: 'Başlat',
         fields: [
-          { name: 'plaka', label: 'Araç Plakası', type: 'text', placeholder: 'Örn: 34 VL 775' },
-          { name: 'surucu', label: 'Sürücü', type: 'text', placeholder: 'Örn: Kemal Şen' },
+          { name: 'plaka', label: 'Araç Plakası', type: 'text', placeholder: '34 VL 775' },
+          { name: 'surucu', label: 'Sürücü', type: 'text', placeholder: 'Kemal Şen' },
           {
             name: 'guzergah',
             label: 'Güzergah',
             type: 'select',
             options: ['İstanbul → Ankara', 'İstanbul → İzmir', 'Bursa → Antalya', 'Kocaeli → Mersin'],
           },
-          { name: 'yuk', label: 'Yük (Ton)', type: 'number', placeholder: 'Örn: 20' },
+          { name: 'yuk', label: 'Yük (Ton)', type: 'number', placeholder: '20' },
           { name: 'durum', label: 'Durum', type: 'select', options: ['Planlandı', 'Hazırlanıyor', 'Sevk Edildi'] },
         ],
       },
     },
     {
       id: 'yakit-guzergah',
-      title: 'Yakıt & Güzergah Analizi',
-      navLabel: 'Yakıt Analizi',
+      title: 'Yakıt Analizi',
+      navLabel: 'Yakıt',
       icon: 'chart',
       kpis: [
         {
           id: 'vl-tasarruf',
-          label: 'Aylık Yakıt Tasarrufu',
+          label: 'Yakıt Tasarrufu',
           value: '₺486B',
           delta: '+19,2%',
           trend: 'up',
@@ -521,8 +521,8 @@ export const VELOLOJISTIK_BLUEPRINT: AppBlueprint = {
       charts: [
         {
           id: 'vl-chart-koridor',
-          title: 'Koridor Bazlı Yakıt Verimliliği',
-          subtitle: '100 km başına ortalama motorin tüketimi (Litre)',
+          title: 'Koridor Yakıt Verimliliği',
+          subtitle: 'Ort. Tüketim (L/100km)',
           type: 'bar',
           xKey: 'koridor',
           colSpan: 2,
@@ -542,8 +542,8 @@ export const VELOLOJISTIK_BLUEPRINT: AppBlueprint = {
     },
     {
       id: 'bakim-uyari',
-      title: 'Bakım & Uyarı Merkezi',
-      navLabel: 'Bakım & Uyarı',
+      title: 'Bakım & Uyarı',
+      navLabel: 'Bakım',
       icon: 'alerts',
       kpis: [
         {
@@ -569,23 +569,23 @@ export const VELOLOJISTIK_BLUEPRINT: AppBlueprint = {
         {
           id: 'vl-al-1',
           severity: 'critical',
-          title: '41 VL 118 — Planlanan Süre Aşımı',
-          description: 'Bolu Dağı geçişindeki yoğunluk nedeniyle Gaziantep varışında +45 dk gecikme öngörülüyor.',
+          title: '41 VL 118 — Süre Aşımı',
+          description: 'Bolu Dağı yoğunluğu nedeniyle +45 dk gecikme.',
           timestamp: '8 dk önce',
         },
         {
           id: 'vl-al-2',
           severity: 'warning',
-          title: '34 VL 309 — Lastik Basınç Uyarısı',
-          description: 'Arka aks sağ iç lastik basıncı 7.1 bar seviyesine düştü, en yakın servise yönlendirildi.',
+          title: '34 VL 309 — Lastik Basıncı',
+          description: 'Sağ iç lastik 7.1 bar, servise yönlendirildi.',
           timestamp: '35 dk önce',
         },
         {
           id: 'vl-al-3',
           severity: 'success',
-          title: 'Haftalık Yakıt Hedefi Aşıldı',
-          description: 'Filo ortalaması 28,6 L/100km ile ay hedefinin 0,9 L altında tamamlandı.',
-          timestamp: '2 saat önce',
+          title: 'Yakıt Hedefi Aşıldı',
+          description: 'Filo ortalaması 28,6 L/100km.',
+          timestamp: '2 sa önce',
         },
       ],
     },
@@ -601,23 +601,23 @@ export const PRESET_BLUEPRINTS: {
 }[] = [
   {
     id: 'anadolu-boru',
-    title: 'Anadolu Boru A.Ş.',
+    title: 'Anadolu Boru',
     sector: 'Sanayi & Boru Üretimi',
-    description: '4 sayfalık satış cirosu, sevkiyat tonajı, DN50-DN600 stok ve vade yaşlandırma kokpiti.',
+    description: 'Ciro, tonaj, DN50–DN600 stok ve vade yaşlandırma.',
     blueprint: PIPE_SALES_BLUEPRINT,
   },
   {
     id: 'mednova-klinik',
     title: 'MedNova Klinik',
-    sector: 'Sağlık & Klinik Yönetimi',
-    description: 'Açık temalı randevu doluluk, branş gelir analizi ve hekim performans platformu.',
+    sector: 'Sağlık & Klinik',
+    description: 'Randevu doluluk, branş geliri ve hekim analitiği.',
     blueprint: MEDNOVA_CLINIC_BLUEPRINT,
   },
   {
     id: 'velolojistik',
     title: 'VeloLojistik',
-    sector: 'Lojistik & Filo Yönetimi',
-    description: 'Canlı araç telemetrisi, güzergah yakıt verimliliği ve bakım uyarı merkezi.',
+    sector: 'Lojistik & Filo',
+    description: 'Araç takibi, yakıt verimliliği ve bakım uyarıları.',
     blueprint: VELOLOJISTIK_BLUEPRINT,
   },
 ];

@@ -28,12 +28,11 @@ const RADIUS_CLASS: Record<ThemeTokens['borderRadius'], string> = {
 
 const PIE_FALLBACK_COLORS = [
   '#3B82F6',
-  '#06B6D4',
   '#10B981',
+  '#64748B',
   '#F59E0B',
   '#8B5CF6',
-  '#EC4899',
-  '#F43F5E',
+  '#06B6D4',
 ];
 
 type PeriodFilter = '3A' | '6A' | '1Y';
@@ -53,18 +52,18 @@ const TurkishTooltip: React.FC<CustomTooltipProps> = ({ active, payload, label, 
   if (!active || !payload || payload.length === 0) return null;
   return (
     <div
-      className={`rounded-xl border px-3 py-2 text-xs shadow-xl backdrop-blur-md ${
+      className={`rounded-lg border px-2.5 py-2 text-xs shadow-lg ${
         isDark
-          ? 'border-white/15 bg-slate-950/92 text-slate-100'
-          : 'border-slate-200 bg-white/95 text-slate-900'
+          ? 'border-white/[0.1] bg-[#18181b] text-zinc-100'
+          : 'border-zinc-200 bg-white text-zinc-900'
       }`}
     >
       {label !== undefined && label !== '' && (
-        <p className={`mb-1.5 font-semibold ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
+        <p className={`mb-1 font-medium ${isDark ? 'text-zinc-300' : 'text-zinc-700'}`}>
           {String(label)}
         </p>
       )}
-      <div className="space-y-1">
+      <div className="space-y-0.5">
         {payload.map((entry, idx) => {
           const val = entry.value;
           const formatted =
@@ -73,9 +72,9 @@ const TurkishTooltip: React.FC<CustomTooltipProps> = ({ active, payload, label, 
               : String(val ?? '');
           return (
             <div key={`${entry.name ?? idx}-${idx}`} className="flex items-center justify-between gap-4">
-              <span className="flex items-center gap-1.5 opacity-80">
+              <span className="flex items-center gap-1.5 text-zinc-400">
                 <span
-                  className="h-2 w-2 rounded-full"
+                  className="h-1.5 w-1.5 rounded-full"
                   style={{ backgroundColor: entry.color || '#3B82F6' }}
                 />
                 {entry.name}
@@ -108,12 +107,12 @@ export const ChartWidget: React.FC<ChartWidgetProps> = ({ chart, theme, compact 
     return chart.data;
   }, [canFilterPeriod, chart.data, period]);
 
-  const gridColor = isDark ? 'rgba(148,163,184,0.12)' : 'rgba(15,23,42,0.08)';
-  const tickColor = isDark ? 'rgba(203,213,225,0.65)' : 'rgba(15,23,42,0.58)';
-  const chartHeight = compact ? 195 : 260;
+  const gridColor = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.06)';
+  const tickColor = isDark ? '#71717a' : '#64748b';
+  const chartHeight = compact ? 190 : 250;
 
   const piePalette = useMemo(() => {
-    const base = [theme.primary, theme.secondary, theme.accent, ...PIE_FALLBACK_COLORS];
+    const base = [theme.primary, theme.accent, theme.secondary, ...PIE_FALLBACK_COLORS];
     return Array.from(new Set(base));
   }, [theme.accent, theme.primary, theme.secondary]);
 
@@ -121,7 +120,7 @@ export const ChartWidget: React.FC<ChartWidgetProps> = ({ chart, theme, compact 
     switch (chart.type) {
       case 'area':
         return (
-          <AreaChart data={filteredData} margin={{ top: 8, right: 8, left: -14, bottom: 0 }}>
+          <AreaChart data={filteredData} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
             <defs>
               {chart.series.map((s, idx) => (
                 <linearGradient
@@ -132,8 +131,8 @@ export const ChartWidget: React.FC<ChartWidgetProps> = ({ chart, theme, compact 
                   x2="0"
                   y2="1"
                 >
-                  <stop offset="5%" stopColor={s.color} stopOpacity={0.38} />
-                  <stop offset="95%" stopColor={s.color} stopOpacity={0.02} />
+                  <stop offset="5%" stopColor={s.color} stopOpacity={0.26} />
+                  <stop offset="95%" stopColor={s.color} stopOpacity={0.01} />
                 </linearGradient>
               ))}
             </defs>
@@ -160,9 +159,9 @@ export const ChartWidget: React.FC<ChartWidgetProps> = ({ chart, theme, compact 
                 dataKey={s.key}
                 name={s.label}
                 stroke={s.color}
-                strokeWidth={2.4}
+                strokeWidth={2}
                 fill={`url(#grad-${chart.id}-${s.key}-${compact ? 'm' : 'd'}-${idx})`}
-                animationDuration={750}
+                animationDuration={550}
               />
             ))}
           </AreaChart>
@@ -170,7 +169,7 @@ export const ChartWidget: React.FC<ChartWidgetProps> = ({ chart, theme, compact 
 
       case 'line':
         return (
-          <LineChart data={filteredData} margin={{ top: 8, right: 8, left: -14, bottom: 0 }}>
+          <LineChart data={filteredData} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
             <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
             <XAxis
               dataKey={chart.xKey}
@@ -194,10 +193,10 @@ export const ChartWidget: React.FC<ChartWidgetProps> = ({ chart, theme, compact 
                 dataKey={s.key}
                 name={s.label}
                 stroke={s.color}
-                strokeWidth={2.5}
-                dot={{ r: 3.5, fill: s.color }}
-                activeDot={{ r: 5.5 }}
-                animationDuration={700}
+                strokeWidth={2}
+                dot={{ r: 3, fill: s.color }}
+                activeDot={{ r: 5 }}
+                animationDuration={550}
               />
             ))}
           </LineChart>
@@ -205,7 +204,7 @@ export const ChartWidget: React.FC<ChartWidgetProps> = ({ chart, theme, compact 
 
       case 'bar':
         return (
-          <BarChart data={filteredData} margin={{ top: 8, right: 8, left: -14, bottom: 0 }}>
+          <BarChart data={filteredData} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
             <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
             <XAxis
               dataKey={chart.xKey}
@@ -220,7 +219,7 @@ export const ChartWidget: React.FC<ChartWidgetProps> = ({ chart, theme, compact 
               tickLine={false}
             />
             <Tooltip
-              cursor={{ fill: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(15,23,42,0.04)' }}
+              cursor={{ fill: isDark ? 'rgba(255,255,255,0.03)' : 'rgba(15,23,42,0.03)' }}
               content={<TurkishTooltip isDark={isDark} />}
             />
             {!compact && chart.series.length > 1 && (
@@ -232,9 +231,9 @@ export const ChartWidget: React.FC<ChartWidgetProps> = ({ chart, theme, compact 
                 dataKey={s.key}
                 name={s.label}
                 fill={s.color}
-                radius={[6, 6, 0, 0]}
-                maxBarSize={compact ? 22 : 38}
-                animationDuration={700}
+                radius={[4, 4, 0, 0]}
+                maxBarSize={compact ? 22 : 34}
+                animationDuration={550}
               />
             ))}
           </BarChart>
@@ -242,7 +241,7 @@ export const ChartWidget: React.FC<ChartWidgetProps> = ({ chart, theme, compact 
 
       case 'composed':
         return (
-          <ComposedChart data={filteredData} margin={{ top: 8, right: 8, left: -14, bottom: 0 }}>
+          <ComposedChart data={filteredData} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
             <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
             <XAxis
               dataKey={chart.xKey}
@@ -275,9 +274,9 @@ export const ChartWidget: React.FC<ChartWidgetProps> = ({ chart, theme, compact 
                   dataKey={s.key}
                   name={s.label}
                   fill={s.color}
-                  radius={[6, 6, 0, 0]}
-                  maxBarSize={compact ? 22 : 36}
-                  animationDuration={700}
+                  radius={[4, 4, 0, 0]}
+                  maxBarSize={compact ? 22 : 34}
+                  animationDuration={550}
                 />
               ) : (
                 <Line
@@ -287,9 +286,9 @@ export const ChartWidget: React.FC<ChartWidgetProps> = ({ chart, theme, compact 
                   dataKey={s.key}
                   name={s.label}
                   stroke={s.color}
-                  strokeWidth={2.5}
-                  dot={{ r: 3.5, fill: s.color }}
-                  animationDuration={750}
+                  strokeWidth={2}
+                  dot={{ r: 3, fill: s.color }}
+                  animationDuration={550}
                 />
               )
             )}
@@ -308,10 +307,10 @@ export const ChartWidget: React.FC<ChartWidgetProps> = ({ chart, theme, compact 
               cx="50%"
               cy="50%"
               innerRadius={compact ? 42 : 58}
-              outerRadius={compact ? 68 : 92}
-              paddingAngle={3}
+              outerRadius={compact ? 66 : 88}
+              paddingAngle={2}
               stroke="none"
-              animationDuration={700}
+              animationDuration={550}
             >
               {chart.data.map((_, idx) => (
                 <Cell key={`cell-${idx}`} fill={piePalette[idx % piePalette.length]} />
@@ -331,27 +330,23 @@ export const ChartWidget: React.FC<ChartWidgetProps> = ({ chart, theme, compact 
     <div
       className={`flex min-w-0 flex-col border ${RADIUS_CLASS[theme.borderRadius]} ${
         compact ? 'p-3' : 'p-4'
-      } ${
-        isDark
-          ? 'border-white/[0.08] shadow-lg shadow-black/20'
-          : 'border-slate-200/90 shadow-sm'
-      } ${!compact && chart.colSpan === 2 ? 'lg:col-span-2' : ''}`}
-      style={{
-        backgroundColor: isDark ? `${theme.surface}E6` : theme.surface,
-      }}
+      } ${isDark ? 'border-white/[0.07]' : 'border-zinc-200/90'} ${
+        !compact && chart.colSpan === 2 ? 'lg:col-span-2' : ''
+      }`}
+      style={{ backgroundColor: theme.surface }}
     >
-      <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
           <h3
-            className={`truncate font-semibold ${compact ? 'text-xs' : 'text-sm'}`}
+            className={`truncate font-semibold tracking-tight ${compact ? 'text-xs' : 'text-sm'}`}
             style={{ color: theme.text }}
           >
             {chart.title}
           </h3>
           {chart.subtitle && (
             <p
-              className={`mt-0.5 truncate ${compact ? 'text-[10px]' : 'text-xs'}`}
-              style={{ color: isDark ? 'rgba(203,213,225,0.6)' : 'rgba(15,23,42,0.55)' }}
+              className={`mt-0.5 truncate ${compact ? 'text-[10px]' : 'text-[11px]'}`}
+              style={{ color: isDark ? '#71717a' : '#64748b' }}
             >
               {chart.subtitle}
             </p>
@@ -360,8 +355,8 @@ export const ChartWidget: React.FC<ChartWidgetProps> = ({ chart, theme, compact 
 
         {canFilterPeriod && (
           <div
-            className={`inline-flex items-center rounded-lg border p-0.5 ${
-              isDark ? 'border-white/10 bg-white/[0.03]' : 'border-slate-200 bg-slate-100'
+            className={`inline-flex items-center rounded-md border p-0.5 ${
+              isDark ? 'border-white/[0.08] bg-white/[0.02]' : 'border-zinc-200 bg-zinc-100'
             }`}
           >
             {(['3A', '6A', '1Y'] as PeriodFilter[]).map((p) => {
@@ -371,14 +366,15 @@ export const ChartWidget: React.FC<ChartWidgetProps> = ({ chart, theme, compact 
                   key={p}
                   type="button"
                   onClick={() => setPeriod(p)}
-                  className={`rounded-md px-2 py-0.5 text-[10px] font-semibold transition-all ${
+                  className={`rounded px-2 py-0.5 text-[10px] font-medium transition-colors ${
                     active
-                      ? 'text-white shadow-sm'
+                      ? isDark
+                        ? 'bg-white/[0.12] text-white'
+                        : 'bg-white text-zinc-900 shadow-xs'
                       : isDark
-                        ? 'text-slate-400 hover:text-slate-200'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'text-zinc-500 hover:text-zinc-200'
+                        : 'text-zinc-500 hover:text-zinc-900'
                   }`}
-                  style={active ? { backgroundColor: theme.primary } : undefined}
                 >
                   {p}
                 </button>

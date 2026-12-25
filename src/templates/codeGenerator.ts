@@ -594,31 +594,30 @@ const ChartCard: React.FC<{ chart: ChartSpec; isDark: boolean; primary: string; 
     return chart.data.slice(period === '3A' ? -3 : -6);
   }, [canFilter, chart.data, period]);
 
-  const grid = isDark ? 'rgba(148,163,184,0.12)' : 'rgba(15,23,42,0.08)';
-  const tick = isDark ? 'rgba(203,213,225,0.65)' : 'rgba(15,23,42,0.6)';
-  const palette = Array.from(new Set([primary, secondary, accent, ...PIE_COLORS]));
+  const grid = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.06)';
+  const tick = isDark ? '#71717a' : '#64748b';
+  const palette = Array.from(new Set([primary, accent, secondary, ...PIE_COLORS]));
 
   return (
     <div
-      className={\`rounded-2xl border p-4 \${isDark ? 'border-white/10' : 'border-slate-200 shadow-sm'} \${
+      className={\`rounded-xl border p-4 \${isDark ? 'border-white/[0.07]' : 'border-zinc-200'} \${
         chart.colSpan === 2 ? 'lg:col-span-2' : ''
       }\`}
       style={{ backgroundColor: APP_BLUEPRINT.theme.surface }}
     >
-      <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h3 className="text-sm font-semibold">{chart.title}</h3>
-          {chart.subtitle && <p className="text-xs opacity-60">{chart.subtitle}</p>}
+          <h3 className="text-sm font-semibold tracking-tight">{chart.title}</h3>
+          {chart.subtitle && <p className="text-[11px] opacity-55">{chart.subtitle}</p>}
         </div>
         {canFilter && (
-          <div className={\`inline-flex rounded-lg border p-0.5 \${isDark ? 'border-white/10 bg-white/5' : 'border-slate-200 bg-slate-100'}\`}>
+          <div className={\`inline-flex rounded-md border p-0.5 \${isDark ? 'border-white/[0.08] bg-white/[0.02]' : 'border-zinc-200 bg-zinc-100'}\`}>
             {(['3A', '6A', '1Y'] as const).map((p) => (
               <button
                 key={p}
                 type="button"
                 onClick={() => setPeriod(p)}
-                className={\`rounded-md px-2 py-0.5 text-[10px] font-semibold \${period === p ? 'text-white' : 'opacity-65'}\`}
-                style={period === p ? { backgroundColor: primary } : undefined}
+                className={\`rounded px-2 py-0.5 text-[10px] font-medium \${period === p ? (isDark ? 'bg-white/[0.12] text-white' : 'bg-white text-zinc-900 shadow-xs') : 'opacity-55'}\`}
               >
                 {p}
               </button>
@@ -662,7 +661,7 @@ const ChartCard: React.FC<{ chart: ChartSpec; isDark: boolean; primary: string; 
               <Legend wrapperStyle={{ fontSize: 11 }} />
               {chart.series.map((s, idx) =>
                 idx === 0 ? (
-                  <Bar key={s.key} yAxisId="left" dataKey={s.key} name={s.label} fill={s.color} radius={[6, 6, 0, 0]} maxBarSize={36} />
+                  <Bar key={s.key} yAxisId="left" dataKey={s.key} name={s.label} fill={s.color} radius={[4, 4, 0, 0]} maxBarSize={34} />
                 ) : (
                   <Line key={s.key} yAxisId="right" type="monotone" dataKey={s.key} name={s.label} stroke={s.color} strokeWidth={2.5} />
                 )
@@ -686,7 +685,7 @@ const ChartCard: React.FC<{ chart: ChartSpec; isDark: boolean; primary: string; 
               <Tooltip content={<CustomTooltip isDark={isDark} />} />
               <Legend wrapperStyle={{ fontSize: 11 }} />
               {chart.series.map((s) => (
-                <Bar key={s.key} dataKey={s.key} name={s.label} fill={s.color} radius={[6, 6, 0, 0]} maxBarSize={38} />
+                <Bar key={s.key} dataKey={s.key} name={s.label} fill={s.color} radius={[4, 4, 0, 0]} maxBarSize={34} />
               ))}
             </BarChart>
           )}
@@ -848,20 +847,17 @@ export default function App() {
   return (
     <div className="flex h-screen overflow-hidden" style={{ backgroundColor: theme.background, color: theme.text }}>
       {/* Desktop Sidebar */}
-      <aside className={\`hidden w-64 shrink-0 flex-col border-r md:flex \${isDark ? 'border-white/10 bg-black/20' : 'border-slate-200 bg-white'}\`}>
-        <div className="flex items-center gap-3 border-b border-inherit px-5 py-5">
+      <aside className={\`hidden w-56 shrink-0 flex-col border-r md:flex \${isDark ? 'border-white/[0.07] bg-[#0f0f12]' : 'border-zinc-200 bg-white'}\`}>
+        <div className={\`flex h-12 items-center gap-2.5 border-b px-4 \${isDark ? 'border-white/[0.07]' : 'border-zinc-200'}\`}>
           <div
-            className="flex h-10 w-10 items-center justify-center rounded-xl text-sm font-bold text-white shadow-lg"
-            style={{ background: \`linear-gradient(135deg, \${theme.primary}, \${theme.secondary})\` }}
+            className="flex h-6 w-6 items-center justify-center rounded-md text-[10px] font-bold text-white"
+            style={{ backgroundColor: theme.primary }}
           >
             {initials}
           </div>
-          <div className="min-w-0">
-            <p className="truncate text-sm font-bold">{APP_BLUEPRINT.appName}</p>
-            <p className="truncate text-[11px] opacity-60">{APP_BLUEPRINT.sector}</p>
-          </div>
+          <p className="truncate text-[13px] font-semibold tracking-tight">{APP_BLUEPRINT.appName}</p>
         </div>
-        <nav className="flex-1 space-y-1 p-3">
+        <nav className="flex-1 space-y-0.5 p-2.5">
           {pages.map((p) => {
             const Icon = PAGE_ICONS[p.icon] || LayoutDashboard;
             const active = p.id === activePage?.id;
@@ -870,40 +866,46 @@ export default function App() {
                 key={p.id}
                 type="button"
                 onClick={() => setActivePageId(p.id)}
-                className={\`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-semibold transition-all \${
-                  active ? 'text-white shadow-md' : 'opacity-70 hover:opacity-100'
+                className={\`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium transition-colors \${
+                  active
+                    ? isDark
+                      ? 'bg-white/[0.08] text-white'
+                      : 'bg-zinc-100 text-zinc-950'
+                    : isDark
+                      ? 'text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200'
+                      : 'text-zinc-500 hover:bg-zinc-50 hover:text-zinc-900'
                 }\`}
-                style={active ? { background: \`linear-gradient(135deg, \${theme.primary}, \${theme.secondary})\` } : undefined}
               >
-                <Icon className="h-4 w-4" />
+                <span style={active ? { color: theme.primary } : undefined}>
+                  <Icon className="h-3.5 w-3.5" />
+                </span>
                 <span className="truncate">{p.navLabel}</span>
               </button>
             );
           })}
         </nav>
-        <div className="border-t border-inherit p-4 text-[11px] opacity-75">
-          <div className="flex items-center gap-2">
-            <span className="h-2 w-2 rounded-full" style={{ backgroundColor: hasFirebaseConfig ? theme.accent : '#F59E0B' }} />
-            <span>{hasFirebaseConfig ? 'Firebase Bağlı' : 'Yerel Örnek Veri Modu'}</span>
+        {hasFirebaseConfig && (
+          <div className={\`border-t px-4 py-3 text-[11px] opacity-65 \${isDark ? 'border-white/[0.07]' : 'border-zinc-200'}\`}>
+            <div className="flex items-center gap-2">
+              <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: theme.accent }} />
+              <span>Firebase</span>
+            </div>
           </div>
-        </div>
+        )}
       </aside>
 
       {/* Main Content */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <header className={\`flex shrink-0 items-center justify-between gap-3 border-b px-5 py-4 \${isDark ? 'border-white/10 bg-black/15' : 'border-slate-200 bg-white'}\`}>
-          <div className="min-w-0">
-            <h1 className="truncate text-lg font-bold">{activePage?.title}</h1>
-            <p className="hidden truncate text-xs opacity-60 sm:block">{APP_BLUEPRINT.tagline}</p>
-          </div>
+        <header className={\`flex h-12 shrink-0 items-center justify-between gap-3 border-b px-5 \${isDark ? 'border-white/[0.07]' : 'border-zinc-200 bg-white'}\`}>
+          <h1 className="truncate text-[15px] font-semibold tracking-tight">{activePage?.title}</h1>
           {activePage?.quickAction && (
             <button
               type="button"
               onClick={openQuickAction}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-white shadow-lg"
-              style={{ background: \`linear-gradient(135deg, \${theme.primary}, \${theme.secondary})\` }}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-white transition-opacity hover:opacity-90"
+              style={{ backgroundColor: theme.primary }}
             >
-              <Plus className="h-4 w-4" />
+              <Plus className="h-3.5 w-3.5" />
               <span>{activePage.quickAction.label}</span>
             </button>
           )}
@@ -1083,8 +1085,8 @@ export default function App() {
                 </button>
                 <button
                   type="submit"
-                  className="flex-1 rounded-xl py-2 text-xs font-semibold text-white"
-                  style={{ background: \`linear-gradient(135deg, \${theme.primary}, \${theme.secondary})\` }}
+                  className="flex-1 rounded-lg py-2 text-xs font-medium text-white transition-opacity hover:opacity-90"
+                  style={{ backgroundColor: theme.primary }}
                 >
                   {activePage.quickAction.buttonText}
                 </button>
