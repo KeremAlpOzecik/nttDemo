@@ -290,20 +290,20 @@ try {
   assert.deepEqual(buildModelFallbackChain('gemini-4-neon'), [
     'gemini-4-neon',
     'gemini-4-helium',
-    'gemini-2.5-flash',
+    'gemini-3.5-flash-lite',
   ]);
   assert.deepEqual(buildModelFallbackChain('gemini-4-helium'), [
     'gemini-4-helium',
-    'gemini-2.5-flash',
+    'gemini-3.5-flash-lite',
   ]);
-  assert.deepEqual(buildModelFallbackChain('gemini-2.5-flash'), [
-    'gemini-2.5-flash',
+  assert.deepEqual(buildModelFallbackChain('gemini-3.5-flash-lite'), [
+    'gemini-3.5-flash-lite',
     'gemini-4-helium',
   ]);
   assert.deepEqual(buildModelFallbackChain(''), [
     'gemini-4-neon',
     'gemini-4-helium',
-    'gemini-2.5-flash',
+    'gemini-3.5-flash-lite',
   ]);
   assert.equal(isRetryableStatus(429), true);
   assert.equal(isRetryableStatus(503), true);

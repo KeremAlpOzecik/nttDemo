@@ -41,7 +41,7 @@ export interface ExportWebAppResponse {
 }
 
 export const DEFAULT_GEMINI_MODEL = 'gemini-4-neon';
-const FALLBACK_MODELS = ['gemini-4-helium', 'gemini-2.5-flash'];
+const FALLBACK_MODELS = ['gemini-4-helium', 'gemini-3.5-flash-lite'];
 const STORAGE_PREFIX = 'pitchforge_studio_v1:';
 
 let cachedMode: RuntimeMode | null = null;
@@ -298,9 +298,22 @@ async function bridgeJson<T>(url: string, init?: RequestInit): Promise<T> {
   if (!res.ok) {
     let message = `Sunucu hatası (${res.status})`;
     try {
-      const errData = (await res.json()) as { error?: string; message?: string };
-      if (errData?.error) message = errData.error;
-      else if (errData?.message) message = errData.message;
+      const errData = (await res.json()) as {
+        error?: string | { message?: string; code?: string };
+        message?: string;
+      };
+      if (typeof errData?.error === 'string' && errData.error.trim()) {
+        message = errData.error.trim();
+      } else if (
+        errData?.error &&
+        typeof errData.error === 'object' &&
+        typeof errData.error.message === 'string' &&
+        errData.error.message.trim()
+      ) {
+        message = errData.error.message.trim();
+      } else if (typeof errData?.message === 'string' && errData.message.trim()) {
+        message = errData.message.trim();
+      }
     } catch {
       const text = await res.text().catch(() => '');
       if (text.trim()) message = text.slice(0, 220);
@@ -518,22 +531,6 @@ export async function invokeGeminiGenerateBlueprint(
       .join('\n'),
   });
 
-  const body = {
-    systemInstruction: {
-      parts: [{ text: systemInstruction }],
-    },
-    contents: [
-      {
-        role: 'user',
-        parts,
-      },
-    ],
-    generationConfig: {
-      temperature: 0.55,
-      maxOutputTokens: 32768,
-    },
-  };
-
   const models = buildModelFallbackChain(request.model);
   let lastError = 'Gemini API yanıt vermedi.';
 
@@ -543,13 +540,32 @@ export async function invokeGeminiGenerateBlueprint(
       model
     )}:generateContent`;
 
+    const generationConfig: Record<string, unknown> = {
+      temperature: 0.55,
+      maxOutputTokens: 16384,
+    };
+    if (model.startsWith('gemini-4-')) {
+      generationConfig.thinkingConfig = { thinkingLevel: 'LOW' };
+    }
+
     const res = await fetch(endpoint, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'x-goog-api-key': apiKey,
       },
-      body: JSON.stringify(body),
+      body: JSON.stringify({
+        systemInstruction: {
+          parts: [{ text: systemInstruction }],
+        },
+        contents: [
+          {
+            role: 'user',
+            parts,
+          },
+        ],
+        generationConfig,
+      }),
     });
 
     if (res.ok) {

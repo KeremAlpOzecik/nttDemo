@@ -3,7 +3,7 @@ use serde_json::{json, Value};
 
 const GEMINI_API_BASE: &str = "https://generativelanguage.googleapis.com/v1beta/models";
 const DEFAULT_GEMINI_MODEL: &str = "gemini-4-neon";
-const FALLBACK_MODELS: &[&str] = &["gemini-4-helium", "gemini-2.5-flash"];
+const FALLBACK_MODELS: &[&str] = &["gemini-4-helium", "gemini-3.5-flash-lite"];
 
 const SYSTEM_INSTRUCTION_TR: &str = r#"Sen PitchForge Studio'nun canlı müşteri sunumları için özel (bespoke) kurumsal web ve mobil POC üreten uzman AI Çözüm Mimarı ve Ön Yüz Mühendisisin.
 Görevin: Kullanıcının Türkçe metin veya sesli talebini analiz edip mevcut prototipi güncellemek ve YALNIZCA aşağıdaki ayırıcılı (delimited) formatta yanıt vermektir. HTML kodunu ASLA JSON string içine kaçış karakterleriyle (escape) gömme!
@@ -161,9 +161,20 @@ pub fn build_generate_payload(request: &GeminiBlueprintRequest) -> Value {
     }
 
     let mut user_parts: Vec<Value> = Vec::new();
+    let mut compact_bp = request.current_blueprint_json.clone();
+    if let Ok(mut parsed_bp) = serde_json::from_str::<Value>(&compact_bp) {
+        if let Some(obj) = parsed_bp.as_object_mut() {
+            if obj.get("customHtmlOverlay").is_some() {
+                obj.remove("pages");
+                if let Ok(lean) = serde_json::to_string(&parsed_bp) {
+                    compact_bp = lean;
+                }
+            }
+        }
+    }
     let mut prompt_text = String::new();
     prompt_text.push_str("Mevcut AppBlueprint JSON:\n");
-    prompt_text.push_str(&request.current_blueprint_json);
+    prompt_text.push_str(&compact_bp);
     prompt_text.push_str("\n\nKullanıcı talebi:\n");
     if request.prompt.trim().is_empty() && request.audio_base64.is_some() {
         prompt_text.push_str("Ekli ses kaydını Türkçe olarak yazıya dök, talebi anla ve blueprint'i buna göre güncelle.");
@@ -202,7 +213,7 @@ pub fn build_generate_payload(request: &GeminiBlueprintRequest) -> Value {
         "contents": contents,
         "generationConfig": {
             "temperature": 0.55,
-            "maxOutputTokens": 32768
+            "maxOutputTokens": 16384
         }
     })
 }
@@ -515,9 +526,24 @@ fn extract_candidate_text(response_json: &Value) -> Result<String, String> {
 
 fn build_http_client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(90))
+        .timeout(std::time::Duration::from_secs(45))
         .build()
         .map_err(|e| format!("HTTP istemcisi oluşturulamadı: {e}"))
+}
+
+fn prepare_model_payload(base_payload: &Value, current_model: &str) -> Value {
+    let mut model_payload = base_payload.clone();
+    if let Some(gen_cfg) = model_payload
+        .get_mut("generationConfig")
+        .and_then(Value::as_object_mut)
+    {
+        if current_model.starts_with("gemini-4-") {
+            gen_cfg.insert("thinkingConfig".to_string(), json!({ "thinkingLevel": "LOW" }));
+        } else {
+            gen_cfg.remove("thinkingConfig");
+        }
+    }
+    model_payload
 }
 
 async fn post_gemini_with_fallback(
@@ -532,13 +558,27 @@ async fn post_gemini_with_fallback(
 
     for (idx, current_model) in models.iter().enumerate() {
         let url = build_endpoint_url(current_model);
-        let resp = client
+        let model_payload = prepare_model_payload(payload, current_model);
+        let resp = match client
             .post(&url)
             .header("x-goog-api-key", api_key)
-            .json(payload)
+            .json(&model_payload)
             .send()
             .await
-            .map_err(|e| redact_secret(&format!("{error_prefix}: {e}"), api_key))?;
+        {
+            Ok(r) => r,
+            Err(e) => {
+                let err_msg = redact_secret(
+                    &format!("{error_prefix} ({current_model}): {e}"),
+                    api_key,
+                );
+                last_error = Some(err_msg.clone());
+                if idx + 1 < models.len() {
+                    continue;
+                }
+                return Err(err_msg);
+            }
+        };
 
         let status = resp.status();
         let body_text = resp
@@ -690,7 +730,11 @@ mod tests {
         };
         let payload = build_generate_payload(&text_req);
         assert!(payload["generationConfig"].get("responseMimeType").is_none());
-        assert_eq!(payload["generationConfig"]["maxOutputTokens"], 32768);
+        assert_eq!(payload["generationConfig"]["maxOutputTokens"], 16384);
+        let g4_payload = prepare_model_payload(&payload, "gemini-4-helium");
+        assert_eq!(g4_payload["generationConfig"]["thinkingConfig"]["thinkingLevel"], "LOW");
+        let g3_payload = prepare_model_payload(&payload, "gemini-3.5-flash-lite");
+        assert!(g3_payload["generationConfig"].get("thinkingConfig").is_none());
         let last_parts = payload["contents"]
             .as_array()
             .unwrap()
@@ -749,15 +793,15 @@ mod tests {
 
         assert_eq!(
             build_model_fallback_chain("gemini-4-neon").unwrap(),
-            vec!["gemini-4-neon", "gemini-4-helium", "gemini-2.5-flash"]
+            vec!["gemini-4-neon", "gemini-4-helium", "gemini-3.5-flash-lite"]
         );
         assert_eq!(
             build_model_fallback_chain("gemini-4-helium").unwrap(),
-            vec!["gemini-4-helium", "gemini-2.5-flash"]
+            vec!["gemini-4-helium", "gemini-3.5-flash-lite"]
         );
         assert_eq!(
-            build_model_fallback_chain("gemini-2.5-flash").unwrap(),
-            vec!["gemini-2.5-flash", "gemini-4-helium"]
+            build_model_fallback_chain("gemini-3.5-flash-lite").unwrap(),
+            vec!["gemini-3.5-flash-lite", "gemini-4-helium"]
         );
         assert!(is_retryable_status(429));
         assert!(is_retryable_status(503));

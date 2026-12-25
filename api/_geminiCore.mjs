@@ -3,7 +3,7 @@
 
 export const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 export const DEFAULT_GEMINI_MODEL = 'gemini-4-neon';
-export const FALLBACK_MODELS = ['gemini-4-helium', 'gemini-2.5-flash'];
+export const FALLBACK_MODELS = ['gemini-4-helium', 'gemini-3.5-flash-lite'];
 export const RETRYABLE_HTTP_STATUSES = new Set([429, 503, 404]);
 export const MAX_GEMINI_BODY_BYTES = 12 * 1024 * 1024; // 12 MB (supports audio + blueprint JSON)
 
@@ -52,7 +52,7 @@ export function redactSecret(msg, secret) {
 
 /**
  * Builds a deduplicated automatic model fallback chain:
- * [requestedModel, 'gemini-4-helium', 'gemini-2.5-flash']
+ * [requestedModel, 'gemini-4-helium', 'gemini-3.5-flash-lite']
  */
 export function buildModelFallbackChain(requestedModel) {
   const primary = validateModelName(requestedModel);
@@ -135,6 +135,15 @@ async function postGeminiWithFallback({ apiKey, model, payload, timeoutMs, error
     const currentModel = models[i];
     const url = `${GEMINI_API_BASE}/${currentModel}:generateContent`;
 
+    // Clone generationConfig per model: only Gemini 4 models accept thinkingConfig.thinkingLevel
+    const baseGenConfig = payload?.generationConfig ? { ...payload.generationConfig } : {};
+    if (currentModel.startsWith('gemini-4-')) {
+      baseGenConfig.thinkingConfig = { thinkingLevel: 'LOW' };
+    } else {
+      delete baseGenConfig.thinkingConfig;
+    }
+    const modelPayload = { ...payload, generationConfig: baseGenConfig };
+
     let resp;
     try {
       resp = await fetch(url, {
@@ -143,11 +152,16 @@ async function postGeminiWithFallback({ apiKey, model, payload, timeoutMs, error
           'Content-Type': 'application/json',
           'x-goog-api-key': apiKey,
         },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(modelPayload),
         signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (err) {
-      throw new Error(redactSecret(`${errorPrefix}: ${err?.message || err}`, apiKey));
+      lastError = redactSecret(`${errorPrefix} (${currentModel}): ${err?.message || err}`, apiKey);
+      const hasMore = i < models.length - 1;
+      if (!hasMore) {
+        throw new Error(lastError);
+      }
+      continue;
     }
 
     const text = await resp.text();
@@ -384,8 +398,18 @@ export async function executeGeminiGenerate(body, serverKey = '') {
 
   const promptStr = typeof body?.prompt === 'string' ? body.prompt.trim() : '';
   const hasAudio = typeof body?.audioBase64 === 'string' && body.audioBase64.trim().length > 0;
+  let compactBlueprintJson = body?.currentBlueprintJson ?? '{}';
+  try {
+    const parsedBp = JSON.parse(String(compactBlueprintJson));
+    if (parsedBp && typeof parsedBp === 'object' && !Array.isArray(parsedBp) && parsedBp.customHtmlOverlay) {
+      const { pages: _unusedPages, ...leanBp } = parsedBp;
+      compactBlueprintJson = JSON.stringify(leanBp);
+    }
+  } catch {
+    // Keep original text if not valid JSON
+  }
   const userText =
-    `Mevcut AppBlueprint JSON:\n${body?.currentBlueprintJson ?? '{}'}\n\nKullanıcı talebi:\n` +
+    `Mevcut AppBlueprint JSON:\n${compactBlueprintJson}\n\nKullanıcı talebi:\n` +
     (promptStr || (hasAudio
       ? "Ekli ses kaydını Türkçe olarak yazıya dök, talebi anla ve blueprint'i buna göre güncelle."
       : ''));
@@ -412,10 +436,10 @@ export async function executeGeminiGenerate(body, serverKey = '') {
       contents,
       generationConfig: {
         temperature: 0.55,
-        maxOutputTokens: 32768,
+        maxOutputTokens: 16384,
       },
     },
-    timeoutMs: 90_000,
+    timeoutMs: 45_000,
     errorPrefix: 'Gemini API hatası',
   });
 

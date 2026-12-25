@@ -356,14 +356,19 @@ export function buildThemedPocBlueprint(
   if (cloned.customHtmlOverlay) {
     let html = cloned.customHtmlOverlay;
     html = html
+      .replace(/Anadolu Endüstri A\.Ş\./g, spec.clientName)
+      .replace(/Anadolu Endüstri/g, spec.clientName)
       .replace(/Anadolu Boru A\.Ş\./g, spec.clientName)
       .replace(/Anadolu Boru/g, spec.clientName)
       .replace(/Bosch \/ BSH/g, spec.clientName)
       .replace(/Bosch Servis/g, `${spec.clientName} Servis`)
       .replace(/Gloria Jean's/g, spec.clientName)
-      .replace(/saha\.bshservis\.com\.tr|bayi\.anadoluboru\.com\.tr|app\.gloriajeans\.com\.tr/g, nextDomain)
-      .replace(/(--(?:accent|primary|brand|sap-blue|red)\s*:\s*)#[0-9a-fA-F]{3,8}/g, `$1${spec.accentHex}`)
-      .replace(/(--(?:accent|primary|brand)-soft\s*:\s*)rgba\([^)]+\)/g, `$1${primarySoft}`)
+      .replace(
+        /saha\.bshservis\.com\.tr|bayi\.anadoluendustri\.com\.tr|bayi\.anadoluboru\.com\.tr|app\.gloriajeans\.com\.tr/g,
+        nextDomain
+      )
+      .replace(/(--(?:primary|brand|sap-blue|red)\s*:\s*)#[0-9a-fA-F]{3,8}/g, `$1${spec.accentHex}`)
+      .replace(/(--(?:primary|brand)-soft\s*:\s*)rgba\([^)]+\)/g, `$1${primarySoft}`)
       .replace(/SAP S\/4HANA\s*·\s*SD\/MM\/FI/g, spec.integration);
     cloned.customHtmlOverlay = html;
   }
