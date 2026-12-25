@@ -48,7 +48,7 @@ export interface ExportWebAppResponse {
 }
 
 export const DEFAULT_GEMINI_MODEL = 'gemini-4-neon';
-const FALLBACK_MODELS = ['gemini-4-helium', 'gemini-3.5-flash-lite'];
+const FALLBACK_MODELS = ['gemini-4-helium', 'gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.1-flash-lite'];
 const STORAGE_PREFIX = 'pitchforge_studio_v1:';
 
 let cachedMode: RuntimeMode | null = null;

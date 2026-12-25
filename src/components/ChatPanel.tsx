@@ -182,6 +182,22 @@ export function ChatPanel({
               >
                 <div className="whitespace-pre-wrap">{msg.content}</div>
 
+                {msg.isError && !isGenerating && (() => {
+                  const prevUser = [...messages.slice(0, messages.indexOf(msg))]
+                    .reverse()
+                    .find((m) => m.role === 'user' && m.content.trim());
+                  if (!prevUser) return null;
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => onSendText(prevUser.content)}
+                      className="mt-2 inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium bg-rose-500/20 hover:bg-rose-500/30 text-rose-100 border border-rose-400/30 transition cursor-pointer"
+                    >
+                      Tekrar Dene
+                    </button>
+                  );
+                })()}
+
                 {!isUser && linkedVersion && linkedVersion.versionNumber > 1 && (
                   <button
                     type="button"
@@ -387,7 +403,7 @@ export function ChatPanel({
             }}
             onKeyDown={handleKeyDown}
             onPaste={handlePaste}
-            placeholder="Değişiklik yaz, konuş veya görsel yapıştır..."
+            placeholder="Değişiklik yaz, konuş veya görsel ekle..."
             className="flex-1 bg-transparent text-[13px] text-zinc-100 placeholder:text-zinc-500 resize-none focus:outline-none py-1.5 px-1 min-h-[34px] max-h-[120px] leading-snug"
           />
 

@@ -3,7 +3,7 @@ use serde_json::{json, Value};
 
 const GEMINI_API_BASE: &str = "https://generativelanguage.googleapis.com/v1beta/models";
 const DEFAULT_GEMINI_MODEL: &str = "gemini-4-neon";
-const FALLBACK_MODELS: &[&str] = &["gemini-4-helium", "gemini-3.5-flash-lite"];
+const FALLBACK_MODELS: &[&str] = &["gemini-4-helium", "gemini-3.5-flash-lite", "gemini-3.6-flash", "gemini-3.1-flash-lite"];
 
 const SYSTEM_INSTRUCTION_TR: &str = r#"Sen TasarlayaNTT'nin canlı müşteri sunumları için özel (bespoke) web ve mobil arayüzler üreten uzman AI Ürün Tasarımcısı ve Ön Yüz Mühendisisin.
 Her türlü sektör için (e-ticaret, fintech, telekom, sağlık, SaaS, tüketici, kurumsal/SAP vb.) serbest ve özgün tasarım üretebilirsin. Kullanıcı referans görsel, ekran görüntüsü, eskiz veya logo eklediyse bunları renk paleti, tipografi, düzen ve marka kimliği için birebir referans al.
@@ -885,15 +885,15 @@ mod tests {
 
         assert_eq!(
             build_model_fallback_chain("gemini-4-neon").unwrap(),
-            vec!["gemini-4-neon", "gemini-4-helium", "gemini-3.5-flash-lite"]
+            vec!["gemini-4-neon", "gemini-4-helium", "gemini-3.5-flash-lite", "gemini-3.6-flash", "gemini-3.1-flash-lite"]
         );
         assert_eq!(
             build_model_fallback_chain("gemini-4-helium").unwrap(),
-            vec!["gemini-4-helium", "gemini-3.5-flash-lite"]
+            vec!["gemini-4-helium", "gemini-3.5-flash-lite", "gemini-3.6-flash", "gemini-3.1-flash-lite"]
         );
         assert_eq!(
             build_model_fallback_chain("gemini-3.5-flash-lite").unwrap(),
-            vec!["gemini-3.5-flash-lite", "gemini-4-helium"]
+            vec!["gemini-3.5-flash-lite", "gemini-4-helium", "gemini-3.6-flash", "gemini-3.1-flash-lite"]
         );
         assert!(is_retryable_status(429));
         assert!(is_retryable_status(503));
