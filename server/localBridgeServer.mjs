@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import {
   buildModelFallbackChain,
   executeGeminiCheck,
+  executeGeminiExportFiles,
   executeGeminiGenerate,
   extractHistoryText,
   extractJsonObject,
@@ -488,6 +489,13 @@ export function createBridgeServer({
         if (method === 'POST' && pathname === '/api/check-gemini') {
           const body = await readJsonBody(req);
           const result = await handleCheckGemini(body, envFile);
+          sendJson(res, 200, result, corsHeaders);
+          return;
+        }
+
+        if (method === 'POST' && pathname === '/api/export-ai') {
+          const body = await readJsonBody(req);
+          const result = await executeGeminiExportFiles(body, resolveServerGeminiKey(envFile));
           sendJson(res, 200, result, corsHeaders);
           return;
         }

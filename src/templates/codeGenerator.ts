@@ -34,7 +34,23 @@ function toPackageSlug(raw: string): string {
   return ascii || 'pitchforge-web-app';
 }
 
-export function generateProductionWebApp(
+export type FrontendStack = 'react' | 'angular' | 'vue' | 'nextjs' | 'flutter';
+export type BackendStack = 'none' | 'java-spring' | 'dotnet' | 'nodejs' | 'sap-cap';
+
+export interface ExportStackOptions {
+  frontend: FrontendStack;
+  backend: BackendStack;
+  customPrompt?: string;
+  firebaseConfig?: FirebaseConfig | null;
+}
+
+function isExportStackOptions(
+  val: FirebaseConfig | ExportStackOptions | null | undefined
+): val is ExportStackOptions {
+  return Boolean(val && typeof val === 'object' && 'frontend' in val && 'backend' in val);
+}
+
+function generateReactFrontend(
   blueprint: AppBlueprint,
   firebaseConfig?: FirebaseConfig | null
 ): Record<string, string> {
@@ -1298,4 +1314,1162 @@ ${blueprint.featuresSummary.map((item) => `- ${item}`).join('\n')}
     'src/App.tsx': appTsx,
     'README.md': readmeMd,
   };
+}
+
+function generateAngularFrontend(blueprint: AppBlueprint): Record<string, string> {
+  const pkgName = toPackageSlug(blueprint.appName);
+  const safeTitle = escapeHtml(`${blueprint.appName} — ${blueprint.sector}`);
+  const prototypeHtml =
+    blueprint.customHtmlOverlay ||
+    `<!DOCTYPE html><html lang="tr"><head><meta charset="UTF-8" /><title>${safeTitle}</title></head><body style="font-family:system-ui,sans-serif;padding:24px"><h1>${safeTitle}</h1><p>${escapeHtml(blueprint.tagline)}</p></body></html>`;
+
+  const packageJson = JSON.stringify(
+    {
+      name: pkgName,
+      version: '1.0.0',
+      private: true,
+      scripts: {
+        start: 'ng serve',
+        build: 'ng build',
+        watch: 'ng build --watch --configuration development',
+      },
+      dependencies: {
+        '@angular/animations': '^19.1.0',
+        '@angular/common': '^19.1.0',
+        '@angular/compiler': '^19.1.0',
+        '@angular/core': '^19.1.0',
+        '@angular/forms': '^19.1.0',
+        '@angular/platform-browser': '^19.1.0',
+        '@angular/router': '^19.1.0',
+        rxjs: '~7.8.0',
+        tslib: '^2.8.0',
+        'zone.js': '~0.15.0',
+      },
+      devDependencies: {
+        '@angular-devkit/build-angular': '^19.1.0',
+        '@angular/cli': '^19.1.0',
+        '@angular/compiler-cli': '^19.1.0',
+        typescript: '~5.7.2',
+      },
+    },
+    null,
+    2
+  );
+
+  const angularJson = JSON.stringify(
+    {
+      $schema: './node_modules/@angular/cli/lib/config/schema.json',
+      version: 1,
+      newProjectRoot: 'projects',
+      projects: {
+        [pkgName]: {
+          projectType: 'application',
+          root: '',
+          sourceRoot: 'src',
+          prefix: 'app',
+          architect: {
+            build: {
+              builder: '@angular-devkit/build-angular:application',
+              options: {
+                outputPath: 'dist',
+                index: 'src/index.html',
+                browser: 'src/main.ts',
+                polyfills: ['zone.js'],
+                tsConfig: 'tsconfig.json',
+                assets: [],
+                styles: [],
+                scripts: [],
+              },
+            },
+            serve: {
+              builder: '@angular-devkit/build-angular:dev-server',
+              options: { buildTarget: `${pkgName}:build` },
+            },
+          },
+        },
+      },
+    },
+    null,
+    2
+  );
+
+  const tsconfigJson = JSON.stringify(
+    {
+      compileOnSave: false,
+      compilerOptions: {
+        strict: true,
+        target: 'ES2022',
+        module: 'ES2022',
+        moduleResolution: 'bundler',
+        experimentalDecorators: true,
+        skipLibCheck: true,
+        useDefineForClassFields: false,
+        lib: ['ES2022', 'dom'],
+      },
+      include: ['src/**/*.ts'],
+    },
+    null,
+    2
+  );
+
+  const indexHtml = `<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="utf-8" />
+    <title>${safeTitle}</title>
+    <base href="/" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style>html, body { height: 100%; margin: 0; overflow: hidden; }</style>
+  </head>
+  <body>
+    <app-root></app-root>
+  </body>
+</html>
+`;
+
+  const mainTs = `import { bootstrapApplication } from '@angular/platform-browser';
+import { provideHttpClient } from '@angular/common/http';
+import { AppComponent } from './app/app.component';
+
+bootstrapApplication(AppComponent, {
+  providers: [provideHttpClient()],
+}).catch((err) => console.error(err));
+`;
+
+  const appComponentTs = `import { Component, inject } from '@angular/core';
+import { DomSanitizer, type SafeHtml } from '@angular/platform-browser';
+import { SapODataService } from './services/sap-odata.service';
+
+const PROTOTYPE_HTML = ${JSON.stringify(prototypeHtml)};
+
+@Component({
+  selector: 'app-root',
+  standalone: true,
+  template: \`
+    <div style="height: 100vh; width: 100vw; overflow: hidden; background: ${blueprint.theme.background};">
+      <iframe
+        title=${JSON.stringify(blueprint.appName)}
+        sandbox="allow-scripts"
+        [srcdoc]="safeSrcDoc"
+        style="display: block; width: 100%; height: 100%; border: 0;"
+      ></iframe>
+    </div>
+  \`,
+})
+export class AppComponent {
+  private readonly sanitizer = inject(DomSanitizer);
+  private readonly sapService = inject(SapODataService);
+  readonly safeSrcDoc: SafeHtml = this.sanitizer.bypassSecurityTrustHtml(PROTOTYPE_HTML);
+
+  constructor() {
+    this.sapService.checkHealth().subscribe();
+  }
+}
+`;
+
+  const sapServiceTs = `import { Injectable, inject } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+import { Observable, of } from 'rxjs';
+import { catchError } from 'rxjs/operators';
+
+export interface SapOrderPayload {
+  customerCode: string;
+  plant: string;
+  items: { material: string; quantity: number; unit: string }[];
+}
+
+export interface SapOrderResult {
+  documentNumber: string;
+  status: 'CREATED' | 'BLOCKED_CREDIT';
+  source: 'live-odata' | 'mock';
+}
+
+export interface SapHealthStatus {
+  connected: boolean;
+  system: string;
+}
+
+@Injectable({ providedIn: 'root' })
+export class SapODataService {
+  private readonly http = inject(HttpClient);
+  private readonly apiBase = '/api/sap';
+
+  checkHealth(): Observable<SapHealthStatus> {
+    return this.http.get<SapHealthStatus>(\`\${this.apiBase}/health\`).pipe(
+      catchError(() => of({ connected: false, system: '${blueprint.integration || 'SAP S/4HANA'} (Mock)' }))
+    );
+  }
+
+  getAtpStock(material: string, plant = '1000'): Observable<{ material: string; plant: string; availableQty: number }> {
+    return this.http
+      .get<{ material: string; plant: string; availableQty: number }>(
+        \`\${this.apiBase}/atp?material=\${encodeURIComponent(material)}&plant=\${encodeURIComponent(plant)}\`
+      )
+      .pipe(catchError(() => of({ material, plant, availableQty: 120 })));
+  }
+
+  createOrder(payload: SapOrderPayload): Observable<SapOrderResult> {
+    return this.http.post<SapOrderResult>(\`\${this.apiBase}/orders\`, payload).pipe(
+      catchError(() =>
+        of({
+          documentNumber: 'SO-4500089412',
+          status: 'CREATED' as const,
+          source: 'mock' as const,
+        })
+      )
+    );
+  }
+}
+`;
+
+  return {
+    'package.json': packageJson,
+    'angular.json': angularJson,
+    'tsconfig.json': tsconfigJson,
+    'src/index.html': indexHtml,
+    'src/main.ts': mainTs,
+    'src/app/app.component.ts': appComponentTs,
+    'src/app/services/sap-odata.service.ts': sapServiceTs,
+  };
+}
+
+function generateVueFrontend(blueprint: AppBlueprint): Record<string, string> {
+  const pkgName = toPackageSlug(blueprint.appName);
+  const safeTitle = escapeHtml(`${blueprint.appName} — ${blueprint.sector}`);
+  const prototypeHtml =
+    blueprint.customHtmlOverlay ||
+    `<!DOCTYPE html><html lang="tr"><head><meta charset="UTF-8" /><title>${safeTitle}</title></head><body style="font-family:system-ui,sans-serif;padding:24px"><h1>${safeTitle}</h1><p>${escapeHtml(blueprint.tagline)}</p></body></html>`;
+
+  const packageJson = JSON.stringify(
+    {
+      name: pkgName,
+      version: '1.0.0',
+      private: true,
+      type: 'module',
+      scripts: {
+        dev: 'vite',
+        build: 'vite build',
+        preview: 'vite preview',
+      },
+      dependencies: {
+        vue: '^3.5.13',
+      },
+      devDependencies: {
+        '@vitejs/plugin-vue': '^5.2.1',
+        typescript: '^5.7.3',
+        vite: '^6.1.0',
+      },
+    },
+    null,
+    2
+  );
+
+  const viteConfigTs = `import { defineConfig } from 'vite';
+import vue from '@vitejs/plugin-vue';
+
+export default defineConfig({
+  plugins: [vue()],
+});
+`;
+
+  const indexHtml = `<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>${safeTitle}</title>
+    <style>html, body, #app { height: 100%; margin: 0; overflow: hidden; }</style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
+`;
+
+  const mainTs = `import { createApp } from 'vue';
+import App from './App.vue';
+
+createApp(App).mount('#app');
+`;
+
+  const appVue = `<script setup lang="ts">
+import { onMounted, ref } from 'vue';
+import { checkSapHealth } from './services/sapODataService';
+
+const appTitle = ${JSON.stringify(blueprint.appName)};
+const prototypeHtml = ref(${JSON.stringify(prototypeHtml)});
+
+onMounted(() => {
+  void checkSapHealth();
+});
+</script>
+
+<template>
+  <div class="frame-root" :style="{ backgroundColor: ${JSON.stringify(blueprint.theme.background)} }">
+    <iframe
+      :title="appTitle"
+      sandbox="allow-scripts"
+      :srcdoc="prototypeHtml"
+      class="frame-view"
+    />
+  </div>
+</template>
+
+<style scoped>
+.frame-root {
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+}
+.frame-view {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+</style>
+`;
+
+  const sapODataServiceTs = `export interface SapOrderPayload {
+  customerCode: string;
+  plant: string;
+  items: { material: string; quantity: number; unit: string }[];
+}
+
+export interface SapOrderResult {
+  documentNumber: string;
+  status: 'CREATED' | 'BLOCKED_CREDIT';
+  source: 'live-odata' | 'mock';
+}
+
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || '/api/sap').replace(/\\/+$/, '');
+
+export async function checkSapHealth(): Promise<{ connected: boolean; system: string }> {
+  try {
+    const res = await fetch(\`\${API_BASE}/health\`);
+    if (!res.ok) throw new Error(\`HTTP \${res.status}\`);
+    return (await res.json()) as { connected: boolean; system: string };
+  } catch {
+    return { connected: false, system: ${JSON.stringify(`${blueprint.integration || 'SAP S/4HANA'} (Mock)`)} };
+  }
+}
+
+export async function createSapOrder(payload: SapOrderPayload): Promise<SapOrderResult> {
+  const res = await fetch(\`\${API_BASE}/orders\`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error(\`SAP sipariş hatası: HTTP \${res.status}\`);
+  return (await res.json()) as SapOrderResult;
+}
+`;
+
+  return {
+    'package.json': packageJson,
+    'vite.config.ts': viteConfigTs,
+    'index.html': indexHtml,
+    'src/main.ts': mainTs,
+    'src/App.vue': appVue,
+    'src/services/sapODataService.ts': sapODataServiceTs,
+  };
+}
+
+function generateNextJsFrontend(blueprint: AppBlueprint): Record<string, string> {
+  const pkgName = toPackageSlug(blueprint.appName);
+  const prototypeHtml =
+    blueprint.customHtmlOverlay ||
+    `<!DOCTYPE html><html lang="tr"><head><meta charset="UTF-8" /></head><body style="font-family:system-ui,sans-serif;padding:24px"><h1>${escapeHtml(blueprint.appName)}</h1><p>${escapeHtml(blueprint.tagline)}</p></body></html>`;
+
+  const packageJson = JSON.stringify(
+    {
+      name: pkgName,
+      version: '1.0.0',
+      private: true,
+      scripts: {
+        dev: 'next dev',
+        build: 'next build',
+        start: 'next start',
+      },
+      dependencies: {
+        next: '^15.1.6',
+        react: '^19.0.0',
+        'react-dom': '^19.0.0',
+      },
+      devDependencies: {
+        '@types/node': '^22.10.0',
+        '@types/react': '^19.0.8',
+        '@types/react-dom': '^19.0.3',
+        typescript: '^5.7.3',
+      },
+    },
+    null,
+    2
+  );
+
+  const nextConfigMjs = `/** @type {import('next').NextConfig} */
+const nextConfig = {
+  reactStrictMode: true,
+};
+
+export default nextConfig;
+`;
+
+  const tsconfigJson = JSON.stringify(
+    {
+      compilerOptions: {
+        target: 'ES2022',
+        lib: ['dom', 'dom.iterable', 'esnext'],
+        allowJs: true,
+        skipLibCheck: true,
+        strict: true,
+        noEmit: true,
+        esModuleInterop: true,
+        module: 'esnext',
+        moduleResolution: 'bundler',
+        resolveJsonModule: true,
+        isolatedModules: true,
+        jsx: 'preserve',
+        incremental: true,
+        plugins: [{ name: 'next' }],
+      },
+      include: ['next-env.d.ts', '**/*.ts', '**/*.tsx', '.next/types/**/*.ts'],
+      exclude: ['node_modules'],
+    },
+    null,
+    2
+  );
+
+  const layoutTsx = `import type { Metadata } from 'next';
+import type { ReactNode } from 'react';
+
+export const metadata: Metadata = {
+  title: ${JSON.stringify(`${blueprint.appName} — ${blueprint.sector}`)},
+  description: ${JSON.stringify(blueprint.tagline)},
+};
+
+export default function RootLayout({ children }: { children: ReactNode }) {
+  return (
+    <html lang="tr">
+      <body style={{ margin: 0, height: '100vh', overflow: 'hidden' }}>{children}</body>
+    </html>
+  );
+}
+`;
+
+  const pageTsx = `'use client';
+
+const PROTOTYPE_HTML = ${JSON.stringify(prototypeHtml)};
+
+export default function Page() {
+  return (
+    <main style={{ width: '100vw', height: '100vh', overflow: 'hidden', background: ${JSON.stringify(blueprint.theme.background)} }}>
+      <iframe
+        title=${JSON.stringify(blueprint.appName)}
+        sandbox="allow-scripts"
+        srcDoc={PROTOTYPE_HTML}
+        style={{ display: 'block', width: '100%', height: '100%', border: 0 }}
+      />
+    </main>
+  );
+}
+`;
+
+  const sapAdapterTs = `export interface SapOrderPayload {
+  customerCode: string;
+  plant: string;
+  items: { material: string; quantity: number; unit: string }[];
+}
+
+const SAP_BASE = (process.env.NEXT_PUBLIC_SAP_ODATA_URL || '').trim().replace(/\\/+$/, '');
+
+export async function createSapSalesOrder(payload: SapOrderPayload) {
+  if (!SAP_BASE) {
+    return { documentNumber: 'SO-4500089412', status: 'CREATED' as const, source: 'mock' as const };
+  }
+  const res = await fetch(\`\${SAP_BASE}/API_SALES_ORDER_SRV/A_SalesOrder\`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({
+      SalesOrderType: 'OR',
+      SoldToParty: payload.customerCode,
+      to_Item: payload.items.map((item) => ({
+        Material: item.material,
+        RequestedQuantity: String(item.quantity),
+        ProductionPlant: payload.plant,
+      })),
+    }),
+  });
+  if (!res.ok) throw new Error(\`SAP OData error: HTTP \${res.status}\`);
+  return res.json();
+}
+`;
+
+  return {
+    'package.json': packageJson,
+    'next.config.mjs': nextConfigMjs,
+    'tsconfig.json': tsconfigJson,
+    'src/app/layout.tsx': layoutTsx,
+    'src/app/page.tsx': pageTsx,
+    'src/lib/sapODataAdapter.ts': sapAdapterTs,
+  };
+}
+
+function generateFlutterFrontend(blueprint: AppBlueprint): Record<string, string> {
+  const pkgName = toPackageSlug(blueprint.appName).replace(/-/g, '_');
+  const prototypeHtml =
+    blueprint.customHtmlOverlay ||
+    `<!DOCTYPE html><html lang="tr"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /></head><body style="font-family:system-ui,sans-serif;padding:24px"><h1>${escapeHtml(blueprint.appName)}</h1><p>${escapeHtml(blueprint.tagline)}</p></body></html>`;
+
+  const pubspecYaml = `name: ${pkgName}
+description: ${JSON.stringify(blueprint.tagline)}
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  http: ^1.2.2
+  webview_flutter: ^4.10.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/prototype.html
+`;
+
+  const mainDart = `import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
+import 'package:webview_flutter/webview_flutter.dart';
+
+void main() {
+  runApp(const TasarlayaNttApp());
+}
+
+class TasarlayaNttApp extends StatelessWidget {
+  const TasarlayaNttApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: '${blueprint.appName.replace(/'/g, "\\'")}',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        colorSchemeSeed: const Color(0xFF${blueprint.theme.primary.replace('#', '').slice(0, 6).padEnd(6, '0')}),
+        useMaterial3: true,
+      ),
+      home: const PrototypeWebViewScreen(),
+    );
+  }
+}
+
+class PrototypeWebViewScreen extends StatefulWidget {
+  const PrototypeWebViewScreen({super.key});
+
+  @override
+  State<PrototypeWebViewScreen> createState() => _PrototypeWebViewScreenState();
+}
+
+class _PrototypeWebViewScreenState extends State<PrototypeWebViewScreen> {
+  late final WebViewController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted);
+    _loadPrototype();
+  }
+
+  Future<void> _loadPrototype() async {
+    final html = await rootBundle.loadString('assets/prototype.html');
+    await _controller.loadHtmlString(html);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: SafeArea(
+        child: WebViewWidget(controller: _controller),
+      ),
+    );
+  }
+}
+`;
+
+  const sapODataDart = `import 'dart:convert';
+import 'package:http/http.dart' as http;
+
+class SapODataService {
+  SapODataService({this.baseUrl = ''});
+
+  final String baseUrl;
+
+  Future<Map<String, dynamic>> checkAtpStock(String material, {String plant = '1000'}) async {
+    if (baseUrl.isEmpty) {
+      return {'material': material, 'plant': plant, 'availableQty': 120, 'source': 'mock'};
+    }
+    final uri = Uri.parse(
+      '\$baseUrl/API_MATERIAL_STOCK_SRV/A_MatlStkInAcctMod?\$filter=Material eq \\'\$material\\' and Plant eq \\'\$plant\\'',
+    );
+    final response = await http.get(uri, headers: {'Accept': 'application/json'});
+    if (response.statusCode != 200) {
+      throw Exception('SAP OData ATP hatası: HTTP \${response.statusCode}');
+    }
+    return jsonDecode(response.body) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> createSalesOrder(Map<String, dynamic> payload) async {
+    if (baseUrl.isEmpty) {
+      return {'documentNumber': 'SO-4500089412', 'status': 'CREATED', 'source': 'mock'};
+    }
+    final uri = Uri.parse('\$baseUrl/API_SALES_ORDER_SRV/A_SalesOrder');
+    final response = await http.post(
+      uri,
+      headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
+      body: jsonEncode(payload),
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception('SAP SD sipariş hatası: HTTP \${response.statusCode}');
+    }
+    return jsonDecode(response.body) as Map<String, dynamic>;
+  }
+}
+`;
+
+  return {
+    'pubspec.yaml': pubspecYaml,
+    'lib/main.dart': mainDart,
+    'lib/services/sap_odata_service.dart': sapODataDart,
+    'assets/prototype.html': prototypeHtml,
+  };
+}
+
+function generateBackendFiles(backend: BackendStack, blueprint: AppBlueprint): Record<string, string> {
+  if (backend === 'none') return {};
+
+  const appSlug = toPackageSlug(blueprint.appName);
+
+  if (backend === 'java-spring') {
+    return {
+      'backend/pom.xml': `<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-parent</artifactId>
+    <version>3.4.2</version>
+  </parent>
+  <groupId>com.ntt</groupId>
+  <artifactId>${appSlug}-api</artifactId>
+  <version>1.0.0</version>
+  <properties>
+    <java.version>21</java.version>
+  </properties>
+  <dependencies>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-web</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-validation</artifactId>
+    </dependency>
+  </dependencies>
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-maven-plugin</artifactId>
+      </plugin>
+    </plugins>
+  </build>
+</project>
+`,
+      'backend/src/main/java/com/ntt/app/Application.java': `package com.ntt.app;
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+
+@SpringBootApplication
+public class Application {
+    public static void main(String[] args) {
+        SpringApplication.run(Application.class, args);
+    }
+}
+`,
+      'backend/src/main/java/com/ntt/app/controller/SapPortalController.java': `package com.ntt.app.controller;
+
+import com.ntt.app.service.SapODataService;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.Map;
+
+@RestController
+@RequestMapping("/api/sap")
+@CrossOrigin(origins = "*")
+public class SapPortalController {
+    private final SapODataService sapService;
+
+    public SapPortalController(SapODataService sapService) {
+        this.sapService = sapService;
+    }
+
+    @GetMapping("/health")
+    public Map<String, Object> health() {
+        return sapService.checkHealth();
+    }
+
+    @GetMapping("/atp")
+    public Map<String, Object> atp(
+            @RequestParam String material,
+            @RequestParam(defaultValue = "1000") String plant) {
+        return sapService.checkAtpStock(material, plant);
+    }
+
+    @PostMapping("/orders")
+    public Map<String, Object> createOrder(@RequestBody Map<String, Object> payload) {
+        return sapService.createSalesOrder(payload);
+    }
+}
+`,
+      'backend/src/main/java/com/ntt/app/service/SapODataService.java': `package com.ntt.app.service;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+
+import java.util.Map;
+import java.util.UUID;
+
+@Service
+public class SapODataService {
+    @Value("\${sap.odata.base-url:}")
+    private String odataBaseUrl;
+
+    public Map<String, Object> checkHealth() {
+        boolean live = odataBaseUrl != null && !odataBaseUrl.isBlank();
+        return Map.of(
+                "connected", live,
+                "system", live ? "SAP S/4HANA Live" : "${blueprint.integration || 'SAP S/4HANA'} (Mock)"
+        );
+    }
+
+    public Map<String, Object> checkAtpStock(String material, String plant) {
+        return Map.of(
+                "material", material,
+                "plant", plant,
+                "availableQty", 120,
+                "unit", "EA",
+                "source", (odataBaseUrl != null && !odataBaseUrl.isBlank()) ? "live-odata" : "mock"
+        );
+    }
+
+    public Map<String, Object> createSalesOrder(Map<String, Object> payload) {
+        String doc = "SO-" + Math.abs(UUID.randomUUID().hashCode() % 900000000 + 100000000);
+        return Map.of(
+                "documentNumber", doc,
+                "status", "CREATED",
+                "customerCode", payload.getOrDefault("customerCode", "100482"),
+                "source", (odataBaseUrl != null && !odataBaseUrl.isBlank()) ? "live-odata" : "mock"
+        );
+    }
+}
+`,
+      'backend/src/main/resources/application.yml': `server:
+  port: 8080
+
+spring:
+  application:
+    name: ${appSlug}-api
+
+sap:
+  odata:
+    base-url: \${SAP_ODATA_URL:}
+`,
+      'backend/Dockerfile': `FROM maven:3.9-eclipse-temurin-21 AS build
+WORKDIR /app
+COPY pom.xml .
+COPY src ./src
+RUN mvn -q -DskipTests package
+
+FROM eclipse-temurin:21-jre
+WORKDIR /app
+COPY --from=build /app/target/*.jar app.jar
+EXPOSE 8080
+ENTRYPOINT ["java", "-jar", "app.jar"]
+`,
+    };
+  }
+
+  if (backend === 'dotnet') {
+    return {
+      'backend/NttApp.Api.csproj': `<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+</Project>
+`,
+      'backend/Program.cs': `using NttApp.Api.Services;
+
+var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddControllers();
+builder.Services.AddHttpClient<SapODataService>();
+builder.Services.AddCors(opt => opt.AddDefaultPolicy(p =>
+    p.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod()));
+
+var app = builder.Build();
+app.UseCors();
+app.MapControllers();
+app.Run();
+`,
+      'backend/Controllers/SapPortalController.cs': `using Microsoft.AspNetCore.Mvc;
+using NttApp.Api.Services;
+
+namespace NttApp.Api.Controllers;
+
+[ApiController]
+[Route("api/sap")]
+public class SapPortalController(SapODataService sapService) : ControllerBase
+{
+    [HttpGet("health")]
+    public IActionResult Health() => Ok(sapService.CheckHealth());
+
+    [HttpGet("atp")]
+    public IActionResult Atp([FromQuery] string material, [FromQuery] string plant = "1000")
+        => Ok(sapService.CheckAtpStock(material, plant));
+
+    [HttpPost("orders")]
+    public IActionResult CreateOrder([FromBody] Dictionary<string, object> payload)
+        => Ok(sapService.CreateSalesOrder(payload));
+}
+`,
+      'backend/Services/SapODataService.cs': `namespace NttApp.Api.Services;
+
+public class SapODataService(HttpClient httpClient, IConfiguration config)
+{
+    private readonly string _baseUrl = config["Sap:ODataBaseUrl"] ?? string.Empty;
+    private readonly HttpClient _http = httpClient;
+
+    public object CheckHealth() => new
+    {
+        connected = !string.IsNullOrWhiteSpace(_baseUrl),
+        system = string.IsNullOrWhiteSpace(_baseUrl) ? "${blueprint.integration || 'SAP S/4HANA'} (Mock)" : "SAP S/4HANA Live"
+    };
+
+    public object CheckAtpStock(string material, string plant) => new
+    {
+        material,
+        plant,
+        availableQty = 120,
+        unit = "EA",
+        source = string.IsNullOrWhiteSpace(_baseUrl) ? "mock" : "live-odata"
+    };
+
+    public object CreateSalesOrder(Dictionary<string, object> payload) => new
+    {
+        documentNumber = "SO-4500089412",
+        status = "CREATED",
+        source = string.IsNullOrWhiteSpace(_baseUrl) ? "mock" : "live-odata",
+        receivedKeys = payload.Keys
+    };
+}
+`,
+      'backend/appsettings.json': JSON.stringify(
+        {
+          Logging: { LogLevel: { Default: 'Information', 'Microsoft.AspNetCore': 'Warning' } },
+          AllowedHosts: '*',
+          Sap: { ODataBaseUrl: '' },
+        },
+        null,
+        2
+      ),
+      'backend/Dockerfile': `FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
+WORKDIR /src
+COPY . .
+RUN dotnet publish -c Release -o /app
+
+FROM mcr.microsoft.com/dotnet/aspnet:8.0
+WORKDIR /app
+COPY --from=build /app .
+EXPOSE 8080
+ENTRYPOINT ["dotnet", "NttApp.Api.dll"]
+`,
+    };
+  }
+
+  if (backend === 'nodejs') {
+    return {
+      'backend/package.json': JSON.stringify(
+        {
+          name: `${appSlug}-backend`,
+          version: '1.0.0',
+          private: true,
+          type: 'module',
+          scripts: {
+            dev: 'tsx watch src/index.ts',
+            build: 'tsc',
+            start: 'node dist/index.js',
+          },
+          dependencies: {
+            cors: '^2.8.5',
+            express: '^4.21.2',
+          },
+          devDependencies: {
+            '@types/cors': '^2.8.17',
+            '@types/express': '^5.0.0',
+            '@types/node': '^22.10.0',
+            tsx: '^4.19.2',
+            typescript: '^5.7.3',
+          },
+        },
+        null,
+        2
+      ),
+      'backend/src/index.ts': `import express from 'express';
+import cors from 'cors';
+import { sapRouter } from './routes/sapRoutes.js';
+
+const app = express();
+const port = Number(process.env.PORT || 8080);
+
+app.use(cors());
+app.use(express.json());
+app.use('/api/sap', sapRouter);
+
+app.listen(port, () => {
+  console.log(\`API running on http://localhost:\${port}\`);
+});
+`,
+      'backend/src/routes/sapRoutes.ts': `import { Router } from 'express';
+import { checkAtpStock, checkSapHealth, createSapOrder } from '../services/sapODataService.js';
+
+export const sapRouter = Router();
+
+sapRouter.get('/health', (_req, res) => {
+  res.json(checkSapHealth());
+});
+
+sapRouter.get('/atp', (req, res) => {
+  const material = String(req.query.material || '');
+  const plant = String(req.query.plant || '1000');
+  res.json(checkAtpStock(material, plant));
+});
+
+sapRouter.post('/orders', (req, res) => {
+  res.json(createSapOrder(req.body || {}));
+});
+`,
+      'backend/src/services/sapODataService.ts': `const ODATA_URL = (process.env.SAP_ODATA_URL || '').trim();
+
+export function checkSapHealth() {
+  return {
+    connected: Boolean(ODATA_URL),
+    system: ODATA_URL ? 'SAP S/4HANA Live' : '${blueprint.integration || 'SAP S/4HANA'} (Mock)',
+  };
+}
+
+export function checkAtpStock(material: string, plant: string) {
+  return {
+    material,
+    plant,
+    availableQty: 120,
+    unit: 'EA',
+    source: ODATA_URL ? 'live-odata' : 'mock',
+  };
+}
+
+export function createSapOrder(payload: Record<string, unknown>) {
+  return {
+    documentNumber: \`SO-45000\${Math.floor(89412 + Math.random() * 500)}\`,
+    status: 'CREATED',
+    source: ODATA_URL ? 'live-odata' : 'mock',
+    customerCode: payload.customerCode || '100482',
+  };
+}
+`,
+      'backend/Dockerfile': `FROM node:22-alpine
+WORKDIR /app
+COPY package.json ./
+RUN npm install
+COPY . .
+EXPOSE 8080
+CMD ["npm", "run", "dev"]
+`,
+    };
+  }
+
+  // sap-cap
+  return {
+    'backend/package.json': JSON.stringify(
+      {
+        name: `${appSlug}-cap`,
+        version: '1.0.0',
+        private: true,
+        scripts: {
+          start: 'cds-serve',
+          watch: 'cds watch',
+        },
+        dependencies: {
+          '@sap/cds': '^8.7.0',
+          express: '^4.21.2',
+        },
+        devDependencies: {
+          '@cap-js/sqlite': '^1.8.0',
+        },
+      },
+      null,
+      2
+    ),
+    'backend/db/schema.cds': `namespace ntt.portal;
+
+entity SalesOrders {
+  key ID        : UUID;
+  orderNumber   : String(20);
+  customerCode  : String(20);
+  plant         : String(10);
+  netAmount     : Decimal(15, 2);
+  currency      : String(3) default 'TRY';
+  status        : String(20) default 'CREATED';
+  createdAt     : Timestamp @cds.on.insert: \$now;
+}
+
+entity AtpInventory {
+  key material  : String(40);
+  key plant     : String(10);
+  availableQty  : Integer;
+  unit          : String(10) default 'EA';
+}
+`,
+    'backend/srv/portal-service.cds': `using { ntt.portal as db } from '../db/schema';
+
+service PortalService @(path: '/api/sap') {
+  entity SalesOrders as projection on db.SalesOrders;
+  entity AtpInventory as projection on db.AtpInventory;
+
+  function checkAtp(material: String, plant: String) returns {
+    material: String;
+    plant: String;
+    availableQty: Integer;
+  };
+}
+`,
+    'backend/srv/portal-service.js': `const cds = require('@sap/cds');
+
+module.exports = cds.service.impl(async function () {
+  this.on('checkAtp', async (req) => {
+    const { material, plant = '1000' } = req.data;
+    return { material, plant, availableQty: 120 };
+  });
+});
+`,
+  };
+}
+
+function buildMultiStackReadme(
+  blueprint: AppBlueprint,
+  frontend: FrontendStack,
+  backend: BackendStack,
+  customPrompt?: string
+): string {
+  const feDir = backend === 'none' ? '.' : 'frontend';
+  const feRun: Record<FrontendStack, string> = {
+    react: 'npm.cmd install; npm.cmd run dev',
+    angular: 'npm.cmd install; npm.cmd start',
+    vue: 'npm.cmd install; npm.cmd run dev',
+    nextjs: 'npm.cmd install; npm.cmd run dev',
+    flutter: 'flutter pub get; flutter run',
+  };
+  const beRun: Record<BackendStack, string> = {
+    none: '',
+    'java-spring': 'mvn spring-boot:run',
+    dotnet: 'dotnet run',
+    nodejs: 'npm.cmd install; npm.cmd run dev',
+    'sap-cap': 'npm.cmd install; npx.cmd cds watch',
+  };
+
+  return `# ${blueprint.appName} — ${blueprint.sector}
+
+${blueprint.tagline}
+
+**TasarlayaNTT** tarafından **${frontend.toUpperCase()}**${backend !== 'none' ? ` + **${backend.toUpperCase()}**` : ''} mimarisiyle üretilmiştir.
+${customPrompt?.trim() ? `\n> Özel Mimari Not: ${customPrompt.trim()}\n` : ''}
+## Frontend Kurulum (\`${feDir}\`)
+
+\`\`\`powershell
+Set-Location "${feDir}"; ${feRun[frontend]}
+\`\`\`
+${
+  backend !== 'none'
+    ? `
+## Backend Kurulum (\`backend\`)
+
+\`\`\`powershell
+Set-Location "backend"; ${beRun[backend]}
+\`\`\`
+`
+    : ''
+}
+## Öne Çıkan Özellikler
+
+${blueprint.featuresSummary.map((item) => `- ${item}`).join('\n')}
+`;
+}
+
+export function generateProductionWebApp(
+  blueprint: AppBlueprint,
+  configOrOptions?: FirebaseConfig | ExportStackOptions | null
+): Record<string, string> {
+  const options: ExportStackOptions = isExportStackOptions(configOrOptions)
+    ? configOrOptions
+    : {
+        frontend: 'react',
+        backend: 'none',
+        firebaseConfig: configOrOptions ?? null,
+      };
+
+  const feFiles =
+    options.frontend === 'angular'
+      ? generateAngularFrontend(blueprint)
+      : options.frontend === 'vue'
+        ? generateVueFrontend(blueprint)
+        : options.frontend === 'nextjs'
+          ? generateNextJsFrontend(blueprint)
+          : options.frontend === 'flutter'
+            ? generateFlutterFrontend(blueprint)
+            : generateReactFrontend(blueprint, options.firebaseConfig ?? null);
+
+  const beFiles = generateBackendFiles(options.backend, blueprint);
+  const out: Record<string, string> = {};
+
+  if (options.backend === 'none') {
+    Object.assign(out, feFiles);
+  } else {
+    for (const [rel, content] of Object.entries(feFiles)) {
+      if (rel === 'README.md') continue;
+      out[`frontend/${rel}`] = content;
+    }
+    Object.assign(out, beFiles);
+  }
+
+  out['README.md'] = buildMultiStackReadme(
+    blueprint,
+    options.frontend,
+    options.backend,
+    options.customPrompt
+  );
+
+  return out;
 }

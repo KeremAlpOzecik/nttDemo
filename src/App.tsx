@@ -742,6 +742,9 @@ export default function App() {
         blueprint={activeBlueprint}
         firebaseConfig={settings.firebaseConfig}
         defaultExportDir={settings.defaultExportDir}
+        geminiApiKey={settings.geminiApiKey}
+        geminiModel={settings.geminiModel}
+        hasServerKey={hasServerKey}
       />
     </div>
   );

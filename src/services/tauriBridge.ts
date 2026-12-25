@@ -676,6 +676,131 @@ export async function invokeCheckGeminiConnection(apiKey: string, model: string)
   throw new Error(lastError);
 }
 
+export interface AiExportFilesRequest {
+  apiKey: string;
+  model: string;
+  appName: string;
+  clientName: string;
+  integration?: string;
+  frontend: string;
+  backend: string;
+  customPrompt: string;
+  existingFiles: string[];
+}
+
+export interface AiExportFilesResponse {
+  summary: string;
+  files: Record<string, string>;
+  usedModel?: string;
+}
+
+function isSafeExportRelPath(p: string): boolean {
+  const clean = p.replace(/\\/g, '/').trim();
+  if (!clean || clean.startsWith('/') || clean.includes('..') || clean.includes('\0')) return false;
+  if (/^[a-zA-Z]:/.test(clean)) return false;
+  return true;
+}
+
+function parseExportFilesEnvelopeLocal(rawText: string): { summary: string; files: Record<string, string> } {
+  const summaryMatch = rawText.match(/<<<SUMMARY>>>([\s\S]*?)(?=<<<FILE:|$)/i);
+  const summary = summaryMatch?.[1]?.trim() || 'Özel mimari dosyaları eklendi.';
+  const files: Record<string, string> = {};
+  const fileRe = /<<<FILE:([^>]+)>>>\r?\n?([\s\S]*?)(?:<<<END_FILE>>>|(?=<<<FILE:)|$)/gi;
+  let match: RegExpExecArray | null;
+  while ((match = fileRe.exec(rawText)) !== null) {
+    const filePath = (match[1] ?? '').trim().replace(/\\/g, '/').replace(/^\/+/, '');
+    if (!isSafeExportRelPath(filePath)) continue;
+    let body = (match[2] ?? '').replace(/\r\n/g, '\n');
+    const fenced = body.match(/^\s*```[a-zA-Z0-9_-]*\n([\s\S]*?)\n```\s*$/);
+    if (fenced?.[1] !== undefined) body = fenced[1];
+    files[filePath] = body.trimEnd() + '\n';
+  }
+  return { summary, files };
+}
+
+export async function invokeAiExportFiles(req: AiExportFilesRequest): Promise<AiExportFilesResponse> {
+  const mode = await detectRuntimeMode();
+  const status = await invokeGetGeminiStatus();
+  const requestedModel = (req.model || '').trim() || DEFAULT_GEMINI_MODEL;
+
+  if (mode === 'local-bridge' || (status.available && (status.hasServerKey || req.apiKey.trim()))) {
+    return bridgeJson<AiExportFilesResponse>('/api/export-ai', {
+      method: 'POST',
+      body: JSON.stringify({ ...req, model: requestedModel }),
+    });
+  }
+
+  const apiKey = req.apiKey.trim();
+  if (!apiKey) {
+    throw new Error('Özel AI çıktısı için Gemini API anahtarı gerekli.');
+  }
+
+  const prompt = [
+    `PROJE: ${req.clientName} (${req.appName})`,
+    `ENTEGRASYON: ${req.integration || 'Bağımsız / REST'}`,
+    `SEÇİLEN STACK: Frontend=${req.frontend}, Backend=${req.backend}`,
+    `MEVCUT DOSYALAR:\n${req.existingFiles.slice(0, 40).join('\n')}`,
+    `ÖZEL İSTEK: ${req.customPrompt}`,
+    '',
+    '2-6 arası üretime hazır, temiz dosya üret. Tam olarak şu ayraçları kullan:',
+    '<<<SUMMARY>>>',
+    'Kısa 1 cümle Türkçe özet.',
+    '<<<FILE:yol/dosya.ext>>>',
+    '...kod...',
+    '<<<END_FILE>>>',
+  ].join('\n');
+
+  const models = buildModelFallbackChain(requestedModel);
+  let lastError = 'AI çıktı üretimi başarısız.';
+
+  for (let i = 0; i < models.length; i++) {
+    const model = models[i]!;
+    const generationConfig: Record<string, unknown> = {
+      temperature: 0.35,
+      maxOutputTokens: 12288,
+    };
+    if (model.startsWith('gemini-4-')) {
+      generationConfig.thinkingConfig = { thinkingLevel: 'LOW' };
+    }
+
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          generationConfig,
+        }),
+      }
+    );
+
+    if (res.ok) {
+      const data = (await res.json()) as {
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> } }>;
+      };
+      const rawText =
+        data.candidates?.[0]?.content?.parts
+          ?.filter((p) => !p?.thought && typeof p?.text === 'string')
+          .map((p) => p.text ?? '')
+          .join('\n') ?? '';
+      const parsed = parseExportFilesEnvelopeLocal(rawText);
+      if (Object.keys(parsed.files).length === 0) {
+        throw new Error('AI geçerli bir dosya bloğu döndürmedi.');
+      }
+      return { ...parsed, usedModel: model };
+    }
+
+    const errText = redactSecret(await res.text().catch(() => ''), apiKey);
+    lastError = `AI hatası (${res.status}): ${errText.slice(0, 180) || res.statusText}`;
+    if (!isRetryableStatus(res.status) || i === models.length - 1) {
+      throw new Error(lastError);
+    }
+  }
+
+  throw new Error(lastError);
+}
+
 export async function invokeExportWebApp(
   request: ExportWebAppRequest
 ): Promise<ExportWebAppResponse> {

@@ -537,6 +537,158 @@ export async function executeGeminiCheck(body, serverKey = '') {
   return { message, usedModel };
 }
 
+const EXPORT_SYSTEM_INSTRUCTION_TR = `Sen TasarlayaNTT'nin kurumsal yazılım mimarisi ve çoklu teknoloji çıktısı üreten kıdemli çözüm mimarısın.
+Görevin: Kullanıcının özel mimari/servis talebine ve seçtiği Frontend + Backend teknolojilerine uygun, üretime hazır 2 ila 6 temiz kaynak dosya üretmektir.
+
+YANIT FORMATI (harfiyen uy, JSON kaçışı veya açıklama yazma):
+<<<SUMMARY>>>
+Kısa 1 cümle Türkçe özet.
+<<<FILE:backend/src/main/java/com/ntt/app/service/OrderService.java>>>
+...dosya içeriği...
+<<<END_FILE>>>
+
+Kurallar:
+- Yalnızca güvenli göreli dosya yolları kullan (ör. src/..., backend/src/...; asla .., mutlak yol veya sürücü harfi kullanma).
+- Dosyaların içine markdown kod çiti (\`\`\`) koyma; doğrudan saf kaynak kodu yaz.
+- Seçilen Frontend/Backend yığınına uygun gerçekçi, idiomatik, üretime yakın kod üret (tip güvenliği, hata yönetimi, konfigürasyon).`;
+
+function validateSafeExportPath(rawPath) {
+  if (typeof rawPath !== 'string' || rawPath.includes('\0')) return null;
+  if (rawPath !== rawPath.trim()) return null;
+  const normalized = rawPath.replaceAll('\\', '/');
+  if (!normalized || normalized.startsWith('/') || normalized.includes(':')) return null;
+  const segments = normalized.split('/');
+  for (const seg of segments) {
+    if (!seg || seg === '.' || seg === '..') return null;
+    if (/[<>:"|?*\x00-\x1f]/.test(seg)) return null;
+    if (seg.endsWith('.') || seg.endsWith(' ')) return null;
+  }
+  return segments.join('/');
+}
+
+function stripSingleCodeFence(raw) {
+  const trimmed = String(raw || '').trim();
+  const match = trimmed.match(/^```[a-zA-Z0-9_-]*\s*\r?\n([\s\S]*?)\r?\n?```$/);
+  return match ? match[1] : String(raw || '').replace(/^\r?\n+|\r?\n+$/g, '');
+}
+
+/**
+ * Parses delimited export file blocks:
+ *   <<<SUMMARY>>>
+ *   ...
+ *   <<<FILE:relative/path>>>
+ *   ...code...
+ *   <<<END_FILE>>>
+ * Strictly validates every relative path and silently skips unsafe paths.
+ */
+export function parseExportFilesEnvelope(rawText) {
+  const text = typeof rawText === 'string' ? rawText : '';
+  let summary = 'Özel mimari dosyaları eklendi.';
+  const files = {};
+
+  const summaryMarker = '<<<SUMMARY>>>';
+  const summaryIdx = text.indexOf(summaryMarker);
+  if (summaryIdx !== -1) {
+    const afterSummary = text.slice(summaryIdx + summaryMarker.length);
+    const nextFileIdx = afterSummary.indexOf('<<<FILE:');
+    const rawSummary = (nextFileIdx !== -1 ? afterSummary.slice(0, nextFileIdx) : afterSummary).trim();
+    if (rawSummary) {
+      summary = rawSummary.split(/\r?\n/)[0].trim().slice(0, 180) || summary;
+    }
+  }
+
+  const fileOpenRe = /<<<FILE:([^\r\n>]+)>>>/g;
+  const matches = [...text.matchAll(fileOpenRe)];
+  for (let i = 0; i < matches.length; i += 1) {
+    const m = matches[i];
+    const candidatePath = m[1].trim();
+    const contentStart = m.index + m[0].length;
+    const nextOpenStart = i + 1 < matches.length ? matches[i + 1].index : text.length;
+    let block = text.slice(contentStart, nextOpenStart);
+    const endIdx = block.indexOf('<<<END_FILE>>>');
+    if (endIdx !== -1) {
+      block = block.slice(0, endIdx);
+    }
+    const safePath = validateSafeExportPath(candidatePath);
+    if (!safePath) continue;
+    const content = stripSingleCodeFence(block);
+    if (!content.trim()) continue;
+    files[safePath] = content;
+  }
+
+  return { summary, files };
+}
+
+export async function executeGeminiExportFiles(body, serverKey = '') {
+  const rawKey = typeof body?.apiKey === 'string' && body.apiKey.trim()
+    ? body.apiKey
+    : serverKey;
+  const apiKey = validateApiKey(rawKey);
+  const model = validateModelName(body?.model);
+  const customPrompt = typeof body?.customPrompt === 'string' ? body.customPrompt.trim() : '';
+  if (!customPrompt) {
+    throw new Error('Özel mimari talebi boş olamaz.');
+  }
+
+  const frontend = typeof body?.frontend === 'string' && body.frontend.trim() ? body.frontend.trim() : 'react';
+  const backend = typeof body?.backend === 'string' && body.backend.trim() ? body.backend.trim() : 'none';
+  const appName = typeof body?.appName === 'string' ? body.appName.trim() : 'TasarlayaNTT App';
+  const clientName = typeof body?.clientName === 'string' ? body.clientName.trim() : 'Kurumsal Müşteri';
+  const integration = typeof body?.integration === 'string' ? body.integration.trim() : 'Bağımsız';
+  const existingFiles = Array.isArray(body?.existingFiles)
+    ? body.existingFiles.filter((f) => typeof f === 'string').slice(0, 40)
+    : [];
+
+  const userText = [
+    `Uygulama: ${appName}`,
+    `Müşteri: ${clientName}`,
+    `Entegrasyon: ${integration}`,
+    `Frontend Stack: ${frontend}`,
+    `Backend Stack: ${backend}`,
+    existingFiles.length > 0 ? `Mevcut dosyalar: ${existingFiles.join(', ')}` : '',
+    '',
+    `Özel çıktı / mimari talebi:\n${customPrompt}`,
+    '',
+    '2 ila 6 adet eksiksiz, üretime hazır yeni veya güncellenmiş dosyayı <<<SUMMARY>>> ve <<<FILE:path>>>...<<<END_FILE>>> formatında üret.',
+  ]
+    .filter((line) => line !== undefined)
+    .join('\n');
+
+  const { text, usedModel } = await postGeminiWithFallback({
+    apiKey,
+    model,
+    payload: {
+      systemInstruction: { parts: [{ text: EXPORT_SYSTEM_INSTRUCTION_TR }] },
+      contents: [{ role: 'user', parts: [{ text: userText }] }],
+      generationConfig: {
+        temperature: 0.35,
+        maxOutputTokens: 12288,
+      },
+    },
+    totalTimeoutMs: 50_000,
+    errorPrefix: 'AI dışa aktarma hatası',
+  });
+
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch (err) {
+    throw new Error(redactSecret(`Gemini JSON yanıt hatası: ${err?.message || err}`, apiKey));
+  }
+
+  const rawText = extractCandidateText(data);
+  if (!rawText.trim()) {
+    throw new Error('Gemini boş yanıt döndürdü.');
+  }
+
+  const { summary, files } = parseExportFilesEnvelope(rawText);
+  if (Object.keys(files).length === 0) {
+    throw new Error('AI yanıtından güvenli bir dosya çıkarılamadı.');
+  }
+
+  return { summary, files, usedModel };
+}
+
 // --- Vercel Serverless Request / Response Helpers ---
 
 export function sendApiJson(res, status, payload) {

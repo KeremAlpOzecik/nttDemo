@@ -10,6 +10,7 @@ import {
   computeAttemptTimeoutMs,
   extractCandidateText,
   normalizeReferenceImages,
+  parseExportFilesEnvelope,
   parseGeminiEnvelope,
 } from '../api/_geminiCore.mjs';
 import {
@@ -504,7 +505,42 @@ try {
   );
   assert.deepEqual(normalizeReferenceImages(null), []);
 
-  console.log('PASS: server/test-bridge.mjs (15/15 groups)');
+  // 16. AI custom stack export envelope parser, traversal guard, api/export-ai.mjs & vercel.json timeout
+  assert.equal(vercelCfg.functions?.['api/export-ai.mjs']?.maxDuration, 60);
+  const exportAiMod = await import('../api/export-ai.mjs');
+  assert.equal(typeof exportAiMod.default, 'function');
+
+  const parsedExport = parseExportFilesEnvelope([
+    '<<<SUMMARY>>>',
+    'JWT güvenlik ve SAP servisi eklendi.',
+    '<<<FILE:backend/src/main/java/com/ntt/app/service/OrderService.java>>>',
+    'public class OrderService { /* ok */ }',
+    '<<<END_FILE>>>',
+    '<<<FILE:../evil.txt>>>',
+    'SHOULD BE SKIPPED',
+    '<<<END_FILE>>>',
+    '<<<FILE:C:\\Windows\\evil.txt>>>',
+    'SHOULD BE SKIPPED',
+    '<<<END_FILE>>>',
+    '<<<FILE:/etc/passwd>>>',
+    'SHOULD BE SKIPPED',
+    '<<<END_FILE>>>',
+    '<<<FILE:backend/Dockerfile>>>',
+    'FROM eclipse-temurin:21-jre\nCMD ["java", "-jar", "app.jar"]',
+  ].join('\n'));
+  assert.equal(parsedExport.summary, 'JWT güvenlik ve SAP servisi eklendi.');
+  assert.deepEqual(Object.keys(parsedExport.files).sort(), [
+    'backend/Dockerfile',
+    'backend/src/main/java/com/ntt/app/service/OrderService.java',
+  ]);
+  assert.ok(parsedExport.files['backend/Dockerfile'].includes('eclipse-temurin:21-jre'));
+
+  // Method guard on api/export-ai.mjs
+  const res405 = createMockRes();
+  await exportAiMod.default({ method: 'GET', headers: { host: 'app.vercel.app' } }, res405);
+  assert.equal(res405.statusCode, 405);
+
+  console.log('PASS: server/test-bridge.mjs (16/16 groups)');
 } finally {
   await new Promise((resolve) => server.close(resolve));
   fs.rmSync(tmpBase, { recursive: true, force: true });

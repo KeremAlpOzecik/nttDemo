@@ -8,6 +8,9 @@
     },
     "api/check-gemini.mjs": {
       "maxDuration": 30
+    },
+    "api/export-ai.mjs": {
+      "maxDuration": 60
     }
   },
   "rewrites": [

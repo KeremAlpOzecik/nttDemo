@@ -5,14 +5,20 @@ import {
   FileCode2,
   FolderOpen,
   Loader2,
+  Sparkles,
   Terminal,
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import type { AppBlueprint, FirebaseConfig } from '../types/studio';
-import { generateProductionWebApp } from '../templates/codeGenerator';
+import {
+  generateProductionWebApp,
+  type BackendStack,
+  type FrontendStack,
+} from '../templates/codeGenerator';
 import {
   detectRuntimeMode,
+  invokeAiExportFiles,
   invokeExportWebApp,
   invokeOpenFolderInExplorer,
   type RuntimeMode,
@@ -24,7 +30,26 @@ interface ExportModalProps {
   blueprint: AppBlueprint;
   firebaseConfig: FirebaseConfig | null;
   defaultExportDir: string;
+  geminiApiKey?: string;
+  geminiModel?: string;
+  hasServerKey?: boolean;
 }
+
+const FRONTEND_STACKS: Array<{ id: FrontendStack; label: string }> = [
+  { id: 'react', label: 'React' },
+  { id: 'angular', label: 'Angular' },
+  { id: 'vue', label: 'Vue' },
+  { id: 'nextjs', label: 'Next.js' },
+  { id: 'flutter', label: 'Flutter' },
+];
+
+const BACKEND_STACKS: Array<{ id: BackendStack; label: string }> = [
+  { id: 'none', label: 'Yok' },
+  { id: 'java-spring', label: 'Java Spring' },
+  { id: 'dotnet', label: '.NET 8' },
+  { id: 'nodejs', label: 'Node.js' },
+  { id: 'sap-cap', label: 'SAP CAP' },
+];
 
 function slugify(name: string): string {
   return (
@@ -47,13 +72,13 @@ function highlightLine(line: string): React.ReactNode {
   }
 
   const tokens = line.split(
-    /(\b(?:import|export|from|const|let|var|function|return|default|interface|type|async|await|if|else|true|false|null)\b|"[^"]*"|'[^']*'|`[^`]*`)/g
+    /(\b(?:import|export|from|const|let|var|function|return|default|interface|type|async|await|if|else|true|false|null|public|class|private|void|package|using|namespace|final)\b|"[^"]*"|'[^']*'|`[^`]*`)/g
   );
 
   return tokens.map((tok, i) => {
     if (!tok) return null;
     if (
-      /^(import|export|from|const|let|var|function|return|default|interface|type|async|await|if|else)$/.test(
+      /^(import|export|from|const|let|var|function|return|default|interface|type|async|await|if|else|public|class|private|void|package|using|namespace|final)$/.test(
         tok
       )
     ) {
@@ -85,13 +110,43 @@ function highlightLine(line: string): React.ReactNode {
   });
 }
 
+function pickPrimaryFile(paths: string[]): string {
+  const candidates = [
+    'src/App.tsx',
+    'frontend/src/App.tsx',
+    'src/app/app.component.ts',
+    'frontend/src/app/app.component.ts',
+    'src/App.vue',
+    'frontend/src/App.vue',
+    'src/app/page.tsx',
+    'frontend/src/app/page.tsx',
+    'lib/main.dart',
+    'frontend/lib/main.dart',
+    'README.md',
+  ];
+  for (const c of candidates) {
+    if (paths.includes(c)) return c;
+  }
+  return paths[0] ?? '';
+}
+
 export function ExportModal({
   open,
   onClose,
   blueprint,
   firebaseConfig,
   defaultExportDir,
+  geminiApiKey = '',
+  geminiModel = 'gemini-4-neon',
+  hasServerKey = false,
 }: ExportModalProps) {
+  const [frontend, setFrontend] = useState<FrontendStack>('react');
+  const [backend, setBackend] = useState<BackendStack>('none');
+  const [customPrompt, setCustomPrompt] = useState('');
+  const [aiFiles, setAiFiles] = useState<Record<string, string>>({});
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiStatus, setAiStatus] = useState<{ ok: boolean; text: string } | null>(null);
+
   const [targetDir, setTargetDir] = useState(defaultExportDir || 'C:\\PitchForgeExports');
   const [projectSlug, setProjectSlug] = useState(slugify(blueprint.clientName || blueprint.appName));
   const [selectedFile, setSelectedFile] = useState<string>('');
@@ -108,31 +163,33 @@ export function ExportModal({
     void detectRuntimeMode().then(setRuntimeMode);
   }, []);
 
-  const generatedFiles = useMemo(() => {
+  const baseFiles = useMemo(() => {
     if (!open) return {};
-    return generateProductionWebApp(blueprint, firebaseConfig);
-  }, [open, blueprint, firebaseConfig]);
+    return generateProductionWebApp(blueprint, {
+      frontend,
+      backend,
+      customPrompt: customPrompt.trim() || undefined,
+      firebaseConfig,
+    });
+  }, [open, blueprint, frontend, backend, firebaseConfig]);
+
+  const mergedFiles = useMemo(
+    () => ({ ...baseFiles, ...aiFiles }),
+    [baseFiles, aiFiles]
+  );
 
   const filePaths = useMemo(() => {
-    const priorityOrder = [
-      'src/App.tsx',
-      'src/blueprint.ts',
-      'src/firebase.ts',
-      'package.json',
-      'README.md',
-    ];
-    return Object.keys(generatedFiles).sort((a, b) => {
+    const aiSet = new Set(Object.keys(aiFiles));
+    return Object.keys(mergedFiles).sort((a, b) => {
+      const aAi = aiSet.has(a);
+      const bAi = aiSet.has(b);
+      if (aAi !== bAi) return aAi ? -1 : 1;
       const aDot = a.startsWith('.');
       const bDot = b.startsWith('.');
       if (aDot !== bDot) return aDot ? 1 : -1;
-      const aIdx = priorityOrder.indexOf(a);
-      const bIdx = priorityOrder.indexOf(b);
-      if (aIdx !== -1 && bIdx !== -1) return aIdx - bIdx;
-      if (aIdx !== -1) return -1;
-      if (bIdx !== -1) return 1;
       return a.localeCompare(b);
     });
-  }, [generatedFiles]);
+  }, [mergedFiles, aiFiles]);
 
   useEffect(() => {
     if (open) {
@@ -140,14 +197,20 @@ export function ExportModal({
       setProjectSlug(slugify(blueprint.clientName || blueprint.appName));
       setExportResult(null);
       setExportError(null);
-      const preferredDefault = filePaths.includes('src/App.tsx')
-        ? 'src/App.tsx'
-        : filePaths.includes('README.md')
-          ? 'README.md'
-          : filePaths[0] ?? '';
-      setSelectedFile((prev) => (prev && filePaths.includes(prev) ? prev : preferredDefault));
+      setAiStatus(null);
     }
-  }, [open, defaultExportDir, blueprint.clientName, blueprint.appName, filePaths]);
+  }, [open, defaultExportDir, blueprint.clientName, blueprint.appName]);
+
+  useEffect(() => {
+    if (!open) return;
+    setAiFiles({});
+    setAiStatus(null);
+  }, [frontend, backend, open]);
+
+  useEffect(() => {
+    if (!open) return;
+    setSelectedFile((prev) => (prev && filePaths.includes(prev) ? prev : pickPrimaryFile(filePaths)));
+  }, [open, filePaths]);
 
   useEffect(() => {
     if (!open) return;
@@ -161,6 +224,39 @@ export function ExportModal({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [open, onClose]);
 
+  const handleGenerateAiFiles = async () => {
+    if (!customPrompt.trim() || aiLoading) return;
+    setAiLoading(true);
+    setAiStatus(null);
+    try {
+      const res = await invokeAiExportFiles({
+        apiKey: geminiApiKey,
+        model: geminiModel,
+        appName: blueprint.appName,
+        clientName: blueprint.clientName,
+        integration: blueprint.integration,
+        frontend,
+        backend,
+        customPrompt: customPrompt.trim(),
+        existingFiles: Object.keys(baseFiles),
+      });
+      const addedKeys = Object.keys(res.files);
+      setAiFiles((prev) => ({ ...prev, ...res.files }));
+      if (addedKeys[0]) setSelectedFile(addedKeys[0]);
+      setAiStatus({
+        ok: true,
+        text: `+${addedKeys.length} dosya eklendi · ${res.summary}`,
+      });
+    } catch (err) {
+      setAiStatus({
+        ok: false,
+        text: err instanceof Error ? err.message : 'AI dosya üretimi başarısız.',
+      });
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
   const handleExport = async () => {
     setExporting(true);
     setExportError(null);
@@ -168,7 +264,7 @@ export function ExportModal({
       const res = await invokeExportWebApp({
         targetDir: targetDir.trim() || 'C:\\PitchForgeExports',
         projectSlug: slugify(projectSlug),
-        files: generatedFiles,
+        files: mergedFiles,
       });
       setExportResult(res);
     } catch (err) {
@@ -188,17 +284,34 @@ export function ExportModal({
     }
   };
 
-  const activeContent = selectedFile ? generatedFiles[selectedFile] ?? '' : '';
+  const activeContent = selectedFile ? mergedFiles[selectedFile] ?? '' : '';
   const activeLines = useMemo(() => activeContent.split('\n'), [activeContent]);
   const supportsDiskExport = runtimeMode === 'tauri' || runtimeMode === 'local-bridge';
+  const canUseAi = Boolean(geminiApiKey.trim() || hasServerKey);
 
   const slug = slugify(projectSlug);
+  const feDir = backend === 'none' ? '' : 'frontend/';
+  const feRun =
+    frontend === 'flutter'
+      ? `flutter pub get && flutter run`
+      : frontend === 'angular'
+        ? `npm install && npm start`
+        : `npm install && npm run dev`;
   const devCmd = supportsDiskExport
-    ? `Set-Location "${targetDir}\\${slug}"; npm.cmd install; npm.cmd run dev`
-    : `unzip ${slug}-web-app.zip -d ${slug} && cd ${slug} && npm install && npm run dev`;
-  const deployCmd = supportsDiskExport
-    ? `npm.cmd run build; npx.cmd firebase deploy`
-    : `npm run build && npx firebase deploy`;
+    ? `Set-Location "${targetDir}\\${slug}${feDir ? `\\frontend` : ''}"; ${feRun.replace(/&&/g, ';').replace(/npm /g, 'npm.cmd ')}`
+    : `unzip ${slug}-web-app.zip -d ${slug} && cd ${slug}${feDir ? '/frontend' : ''} && ${feRun}`;
+  const backendCmd =
+    backend === 'java-spring'
+      ? `cd ${slug}/backend && mvn spring-boot:run`
+      : backend === 'dotnet'
+        ? `cd ${slug}/backend && dotnet run`
+        : backend === 'sap-cap'
+          ? `cd ${slug}/backend && npx cds watch`
+          : backend === 'nodejs'
+            ? `cd ${slug}/backend && npm install && npm run dev`
+            : supportsDiskExport
+              ? `npm.cmd run build; npx.cmd firebase deploy`
+              : `npm run build && npx firebase deploy`;
 
   return (
     <AnimatePresence>
@@ -207,7 +320,7 @@ export function ExportModal({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-xs"
           onClick={onClose}
         >
           <motion.div
@@ -216,10 +329,10 @@ export function ExportModal({
             exit={{ opacity: 0, scale: 0.98, y: 6 }}
             transition={{ duration: 0.16 }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-5xl h-[84vh] rounded-xl bg-[#111113] border border-white/[0.1] shadow-2xl shadow-black/80 overflow-hidden flex flex-col"
+            className="w-full max-w-5xl h-[88vh] rounded-xl bg-[#111113] border border-white/[0.1] shadow-2xl shadow-black/80 overflow-hidden flex flex-col"
           >
             {/* Header */}
-            <div className="shrink-0 px-5 py-3.5 border-b border-white/[0.08] flex items-center justify-between gap-3">
+            <div className="shrink-0 px-5 py-3 border-b border-white/[0.08] flex items-center justify-between gap-3">
               <div className="flex items-baseline gap-2.5 min-w-0">
                 <h2 className="text-sm font-semibold text-zinc-100 truncate">
                   {blueprint.clientName}
@@ -237,11 +350,97 @@ export function ExportModal({
               </button>
             </div>
 
+            {/* Multi-Stack Selector Strip */}
+            <div className="shrink-0 px-5 py-2.5 bg-[#0e0e10] border-b border-white/[0.08] flex flex-wrap items-center gap-x-5 gap-y-2">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="text-[10px] font-medium uppercase tracking-wider text-zinc-500 mr-1">
+                  Frontend
+                </span>
+                {FRONTEND_STACKS.map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => setFrontend(s.id)}
+                    className={`px-2 py-1 rounded-md text-[11px] font-medium transition cursor-pointer ${
+                      frontend === s.id
+                        ? 'bg-white text-zinc-950'
+                        : 'bg-white/[0.04] text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.08]'
+                    }`}
+                  >
+                    {s.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="text-[10px] font-medium uppercase tracking-wider text-zinc-500 mr-1">
+                  Backend
+                </span>
+                {BACKEND_STACKS.map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => setBackend(s.id)}
+                    className={`px-2 py-1 rounded-md text-[11px] font-medium transition cursor-pointer ${
+                      backend === s.id
+                        ? 'bg-white text-zinc-950'
+                        : 'bg-white/[0.04] text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.08]'
+                    }`}
+                  >
+                    {s.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Custom AI Export Prompt Bar */}
+            <div className="shrink-0 px-5 py-2.5 bg-[#111113] border-b border-white/[0.08] flex flex-col gap-1.5">
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={customPrompt}
+                  onChange={(e) => setCustomPrompt(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void handleGenerateAiFiles();
+                    }
+                  }}
+                  placeholder="Mimari/servis talebi yazın (ör. Java Spring Boot JWT + SAP BAPI servisi ve Swagger ekle)..."
+                  className="flex-1 h-8 px-3 rounded-lg bg-[#09090b] border border-white/[0.1] text-xs text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-white/30"
+                />
+                <button
+                  type="button"
+                  onClick={() => void handleGenerateAiFiles()}
+                  disabled={aiLoading || !customPrompt.trim() || !canUseAi}
+                  title={!canUseAi ? 'Gemini API anahtarı gerekli' : 'AI ile özel dosyalar üret'}
+                  className="h-8 px-3 rounded-lg bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.1] disabled:opacity-40 text-zinc-100 text-xs font-medium flex items-center gap-1.5 shrink-0 transition cursor-pointer disabled:cursor-not-allowed"
+                >
+                  {aiLoading ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="w-3.5 h-3.5" />
+                  )}
+                  <span>AI ile Üret</span>
+                </button>
+              </div>
+              {aiStatus && (
+                <div
+                  className={`text-[11px] flex items-center gap-1.5 ${
+                    aiStatus.ok ? 'text-emerald-400' : 'text-rose-400'
+                  }`}
+                >
+                  <Check className="w-3 h-3 shrink-0" />
+                  <span className="truncate">{aiStatus.text}</span>
+                </div>
+              )}
+            </div>
+
             {/* Target Controls */}
-            <div className="shrink-0 px-5 py-3 bg-[#0e0e10] border-b border-white/[0.08] grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end">
+            <div className="shrink-0 px-5 py-2.5 bg-[#0e0e10] border-b border-white/[0.08] grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end">
               {supportsDiskExport && (
                 <div className="md:col-span-5">
-                  <label className="block text-[10.5px] text-zinc-500 mb-1">Hedef Klasör</label>
+                  <label className="block text-[10px] text-zinc-500 mb-1">Hedef Klasör</label>
                   <input
                     type="text"
                     value={targetDir}
@@ -251,7 +450,7 @@ export function ExportModal({
                 </div>
               )}
               <div className={supportsDiskExport ? 'md:col-span-4' : 'md:col-span-9'}>
-                <label className="block text-[10.5px] text-zinc-500 mb-1">Proje Klasörü</label>
+                <label className="block text-[10px] text-zinc-500 mb-1">Proje Klasörü</label>
                 <input
                   type="text"
                   value={projectSlug}
@@ -275,7 +474,7 @@ export function ExportModal({
             {/* Result Banner */}
             {(exportResult || exportError) && (
               <div
-                className={`shrink-0 mx-5 mt-3 px-3.5 py-2 rounded-lg border flex flex-wrap items-center justify-between gap-2 text-xs ${
+                className={`shrink-0 mx-5 mt-2.5 px-3.5 py-2 rounded-lg border flex flex-wrap items-center justify-between gap-2 text-xs ${
                   exportError
                     ? 'bg-rose-500/10 border-rose-500/25 text-rose-300'
                     : 'bg-emerald-500/10 border-emerald-500/25 text-emerald-300'
@@ -305,23 +504,31 @@ export function ExportModal({
             )}
 
             {/* File Tree + Code Viewer */}
-            <div className="flex-1 min-h-0 flex overflow-hidden mt-3 mx-5 mb-3 rounded-lg border border-white/[0.08] bg-[#09090b]">
-              <div className="w-56 shrink-0 border-r border-white/[0.08] bg-[#0e0e10] overflow-y-auto p-2 space-y-0.5">
+            <div className="flex-1 min-h-0 flex overflow-hidden mt-2.5 mx-5 mb-2.5 rounded-lg border border-white/[0.08] bg-[#09090b]">
+              <div className="w-60 shrink-0 border-r border-white/[0.08] bg-[#0e0e10] overflow-y-auto p-2 space-y-0.5">
                 {filePaths.map((path) => {
                   const active = path === selectedFile;
+                  const isAi = path in aiFiles;
                   return (
                     <button
                       key={path}
                       type="button"
                       onClick={() => setSelectedFile(path)}
-                      className={`w-full text-left px-2.5 py-1.5 rounded-md text-[11.5px] font-mono flex items-center gap-2 transition cursor-pointer ${
+                      className={`w-full text-left px-2 py-1.5 rounded-md text-[11px] font-mono flex items-center justify-between gap-1.5 transition cursor-pointer ${
                         active
                           ? 'bg-white/[0.09] text-zinc-100'
                           : 'text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.04]'
                       }`}
                     >
-                      <FileCode2 className="w-3.5 h-3.5 shrink-0 opacity-70" />
-                      <span className="truncate">{path}</span>
+                      <span className="flex items-center gap-1.5 min-w-0">
+                        <FileCode2 className="w-3.5 h-3.5 shrink-0 opacity-70" />
+                        <span className="truncate">{path}</span>
+                      </span>
+                      {isAi && (
+                        <span className="text-[9px] px-1 rounded bg-emerald-500/20 text-emerald-300 shrink-0">
+                          AI
+                        </span>
+                      )}
                     </button>
                   );
                 })}
@@ -363,17 +570,17 @@ export function ExportModal({
             </div>
 
             {/* Quick Run Commands */}
-            <div className="shrink-0 px-5 pb-4 grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            <div className="shrink-0 px-5 pb-3.5 grid grid-cols-1 md:grid-cols-2 gap-2.5">
               {[
                 {
                   id: 'dev',
-                  label: supportsDiskExport ? 'PowerShell · Çalıştır' : 'ZIP Çıkar & Çalıştır',
+                  label: supportsDiskExport ? 'PowerShell · Frontend' : 'ZIP Çıkar & Frontend',
                   cmd: devCmd,
                 },
                 {
                   id: 'deploy',
-                  label: supportsDiskExport ? 'PowerShell · Firebase' : 'Firebase Yayınla',
-                  cmd: deployCmd,
+                  label: backend !== 'none' ? `Backend (${backend})` : supportsDiskExport ? 'PowerShell · Firebase' : 'Firebase Yayınla',
+                  cmd: backendCmd,
                 },
               ].map((item) => (
                 <div
