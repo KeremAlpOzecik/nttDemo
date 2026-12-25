@@ -1,6 +1,6 @@
-# PitchForge Studio
+# TasarlayaNTT
 
-Kurumsal **SAP S/4HANA & Mobil POC Stüdyosu** — Canlı müşteri toplantılarında Türkçe metin veya sesli komutlarla etkileşimli web ve mobil prototipler üretin, anında revize edin ve tek tıkla üretime hazır React + Vite + Tailwind + Firebase projesine (SAP OData v4 / BAPI adaptörü dahil) dönüştürün.
+**AI Tasarım & POC Stüdyosu** — Referans görseller, sesli komutlar ve serbest Türkçe promptlarla her sektör için tam responsive, etkileşimli web ve mobil prototipler tasarlayın; canlı **Tasarım Paneli** ve **Kod Editörü** ile anında ince ayar yapın; tek tıkla üretime hazır React + Vite + Tailwind + Firebase projesine dönüştürün.
 
 > Depo: [`https://github.com/KeremAlpOzecik/nttDemo`](https://github.com/KeremAlpOzecik/nttDemo)
 

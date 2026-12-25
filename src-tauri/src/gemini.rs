@@ -5,12 +5,13 @@ const GEMINI_API_BASE: &str = "https://generativelanguage.googleapis.com/v1beta/
 const DEFAULT_GEMINI_MODEL: &str = "gemini-4-neon";
 const FALLBACK_MODELS: &[&str] = &["gemini-4-helium", "gemini-3.5-flash-lite"];
 
-const SYSTEM_INSTRUCTION_TR: &str = r#"Sen PitchForge Studio'nun canlı müşteri sunumları için özel (bespoke) kurumsal web ve mobil POC üreten uzman AI Çözüm Mimarı ve Ön Yüz Mühendisisin.
-Görevin: Kullanıcının Türkçe metin veya sesli talebini analiz edip mevcut prototipi güncellemek ve YALNIZCA aşağıdaki ayırıcılı (delimited) formatta yanıt vermektir. HTML kodunu ASLA JSON string içine kaçış karakterleriyle (escape) gömme!
+const SYSTEM_INSTRUCTION_TR: &str = r#"Sen TasarlayaNTT'nin canlı müşteri sunumları için özel (bespoke) web ve mobil arayüzler üreten uzman AI Ürün Tasarımcısı ve Ön Yüz Mühendisisin.
+Her türlü sektör için (e-ticaret, fintech, telekom, sağlık, SaaS, tüketici, kurumsal/SAP vb.) serbest ve özgün tasarım üretebilirsin. Kullanıcı referans görsel, ekran görüntüsü, eskiz veya logo eklediyse bunları renk paleti, tipografi, düzen ve marka kimliği için birebir referans al.
+Görevin: Kullanıcının Türkçe metin, sesli veya görsel talebini analiz edip mevcut prototipi güncellemek ve YALNIZCA aşağıdaki ayırıcılı (delimited) formatta yanıt vermektir. HTML kodunu ASLA JSON string içine kaçış karakterleriyle (escape) gömme!
 
 Yanıt formatı (harfiyen uy):
 <<<META>>>
-{"assistantMessage":"<=12 kelime Türkçe özet","transcript":null,"versionLabel":"Kısa sürüm","changeTags":["Etiket1","Etiket2"],"appName":"...","clientName":"...","tagline":"...","domainPreview":"...","sector":"...","recommendedView":"desktop","pocCategory":"sap-portal","integration":"SAP S/4HANA · SD/MM/FI"}
+{"assistantMessage":"<=12 kelime Türkçe özet","transcript":null,"versionLabel":"Kısa sürüm","changeTags":["Etiket1","Etiket2"],"appName":"...","clientName":"...","tagline":"...","domainPreview":"...","sector":"...","recommendedView":"desktop","pocCategory":"custom","integration":"Bağımsız"}
 <<<HTML>>>
 <!DOCTYPE html>
 <html lang="tr">...eksiksiz, kendi kendine yeten interaktif HTML5+CSS3+JS...</html>
@@ -20,7 +21,11 @@ Kurallar:
 - <<<META>>> bloğu tek satır veya kompakt geçerli bir JSON nesnesi olmalı (recommendedView: "desktop" veya "mobile"; pocCategory: "sap-portal" | "field-mobile" | "consumer-mobile" | "custom"; sesli girdi varsa transcript alanına Türkçe metni yaz, yoksa null).
 - <<<HTML>>> ile <<<END>>> arasına doğrudan ham HTML5+CSS3+JS kodunu yaz (markdown kod bloğu ekleme).
 - KESİNLİKLE harici CDN, harici font, harici resim veya harici script (<script src=...>, <link href=...>) kullanma; sistem fontlarını, keskin inline SVG ikonlarını ve CSS :root tema değişkenlerini kullan.
-- Tüm sekmeler, sepetler, çekmeceler, modallar, filtreler, <canvas> imza alanı, barkod tarama veya SVG QR akışları gerçekten çalışsın; gerçekçi kurumsal Türkçe veri kullan.
+- ZORUNLU RESPONSIVE TASARIM: Üretilen HER uygulama (web portalı VE mobil uygulama) @media (max-width: 640px) ile %100 responsive olmalıdır:
+  * <= 640px ekranlarda geniş kenar çubukları (sidebar) mutlaka temiz bir üst başlık + yatay kaydırılabilir sekme çubuğuna veya sabit alt navigasyona dönüşmelidir; ASLA mobilde içeriğin yanında geniş bir yan sütun bırakma!
+  * Çok sütunlu gridler mobilde 1 sütuna (veya en fazla 2 kompakt KPI sütununa) inmelidir; tablolar overflow-x: auto sarmalayıcı içinde olmalı ve document.documentElement.scrollWidth <= window.innerWidth kuralı her zaman sağlanmalıdır.
+- SAHTE DURUM ÇUBUĞU YASAK: HTML içine asla sahte iOS durum çubuğu (09:41, 4G, pil ikonu vb.) çizme; telefon çerçevesinde zaten mevcuttur.
+- Tüm sekmeler, sepetler, çekmeceler, modallar, filtreler, <canvas> imza alanı, barkod tarama veya SVG QR akışları gerçekten çalışsın; gerçekçi Türkçe veri kullan.
 - Hız ve kalite için tek dosya HTML5+CSS3+JS kodunu temiz, modüler ve ~260 satırın altında tut (gereksiz ölü CSS yazma; <15 saniyede eksiksiz interaktif sekmeler, modallar, inline SVG ve akıcı animasyonlar üret).
 - Mevcut customHtmlOverlay üzerinde revizyon isteniyorsa tüm çalışan etkileşimleri koruyarak istenen değişikliği uygula."#;
 
@@ -30,6 +35,14 @@ pub struct ChatHistoryItem {
     pub role: String,
     #[serde(alias = "text")]
     pub content: String,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GeminiImageInput {
+    pub mime_type: String,
+    pub data: String,
+    pub name: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -43,6 +56,8 @@ pub struct GeminiBlueprintRequest {
     pub history: Vec<ChatHistoryItem>,
     pub audio_base64: Option<String>,
     pub audio_mime_type: Option<String>,
+    #[serde(default)]
+    pub images: Vec<GeminiImageInput>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -173,14 +188,37 @@ pub fn build_generate_payload(request: &GeminiBlueprintRequest) -> Value {
             }
         }
     }
+    let valid_images: Vec<(&str, &str)> = request
+        .images
+        .iter()
+        .filter_map(|img| {
+            let mime = img.mime_type.trim();
+            let data = img.data.trim();
+            if mime.to_ascii_lowercase().starts_with("image/") && !data.is_empty() {
+                Some((mime, data))
+            } else {
+                None
+            }
+        })
+        .take(3)
+        .collect();
+
     let mut prompt_text = String::new();
     prompt_text.push_str("Mevcut AppBlueprint JSON:\n");
     prompt_text.push_str(&compact_bp);
     prompt_text.push_str("\n\nKullanıcı talebi:\n");
     if request.prompt.trim().is_empty() && request.audio_base64.is_some() {
         prompt_text.push_str("Ekli ses kaydını Türkçe olarak yazıya dök, talebi anla ve blueprint'i buna göre güncelle.");
+    } else if request.prompt.trim().is_empty() && !valid_images.is_empty() {
+        prompt_text.push_str("Ekli referans görsellere uygun modern, responsive bir tasarım oluştur.");
     } else {
         prompt_text.push_str(request.prompt.trim());
+    }
+    if !valid_images.is_empty() {
+        prompt_text.push_str(&format!(
+            "\n\nEkli referans görseller: {} adet ekran görüntüsü/eskiz/logo eklendi. Bunları renk paleti, düzen, görsel dil ve marka kimliği açısından referans alarak tasarımı oluştur.",
+            valid_images.len()
+        ));
     }
     user_parts.push(json!({ "text": prompt_text }));
 
@@ -200,6 +238,14 @@ pub fn build_generate_payload(request: &GeminiBlueprintRequest) -> Value {
                 }
             }));
         }
+    }
+    for (mime, data) in valid_images {
+        user_parts.push(json!({
+            "inlineData": {
+                "mimeType": mime.to_ascii_lowercase(),
+                "data": data
+            }
+        }));
     }
 
     contents.push(json!({
@@ -743,6 +789,7 @@ mod tests {
             }],
             audio_base64: None,
             audio_mime_type: None,
+            images: vec![],
         };
         let payload = build_generate_payload(&text_req);
         assert!(payload["generationConfig"].get("responseMimeType").is_none());
@@ -781,6 +828,32 @@ mod tests {
         assert_eq!(audio_parts.len(), 2);
         assert_eq!(audio_parts[1]["inlineData"]["mimeType"], "audio/webm");
         assert_eq!(audio_parts[1]["inlineData"]["data"], "AAAA");
+
+        let img_req = GeminiBlueprintRequest {
+            images: vec![
+                GeminiImageInput { mime_type: "image/jpeg".to_string(), data: "IMG1".to_string(), name: Some("ref1.jpg".to_string()) },
+                GeminiImageInput { mime_type: "text/plain".to_string(), data: "BAD".to_string(), name: None },
+                GeminiImageInput { mime_type: "image/png".to_string(), data: "IMG2".to_string(), name: None },
+                GeminiImageInput { mime_type: "image/webp".to_string(), data: "   ".to_string(), name: None },
+                GeminiImageInput { mime_type: "image/webp".to_string(), data: "IMG3".to_string(), name: None },
+                GeminiImageInput { mime_type: "image/png".to_string(), data: "IMG4_OVER_CAP".to_string(), name: None },
+            ],
+            ..audio_req
+        };
+        let img_payload = build_generate_payload(&img_req);
+        let img_parts = img_payload["contents"]
+            .as_array()
+            .unwrap()
+            .last()
+            .unwrap()["parts"]
+            .as_array()
+            .unwrap();
+        // 1 text + 1 audio + 3 capped valid images = 5
+        assert_eq!(img_parts.len(), 5);
+        assert_eq!(img_parts[2]["inlineData"]["data"], "IMG1");
+        assert_eq!(img_parts[3]["inlineData"]["data"], "IMG2");
+        assert_eq!(img_parts[4]["inlineData"]["data"], "IMG3");
+        assert!(img_parts[0]["text"].as_str().unwrap().contains("3 adet ekran görüntüsü"));
     }
 
     #[test]

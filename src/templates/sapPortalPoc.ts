@@ -311,6 +311,23 @@ const SAP_PORTAL_HTML = String.raw`<!DOCTYPE html>
     .odata-pill { display: none; }
     .brand-sub { display: none; }
   }
+  @media (max-width: 640px) {
+    .topbar { height: auto; min-height: 50px; padding: 8px 12px; flex-wrap: wrap; gap: 8px; }
+    .brand-title { font-size: 12.5px; }
+    .tabbar { padding: 0 10px; gap: 2px; }
+    .tab { padding: 9px 10px; font-size: 11.5px; }
+    .content { padding: 12px; }
+    .card { padding: 12px; }
+    .credit-amount { font-size: 20px; }
+    .kpi-val { font-size: 17px; }
+    .sku-foot { flex-direction: column; align-items: stretch; gap: 8px; }
+    .sku-foot > div:last-child { justify-content: space-between; }
+    .stepper { gap: 4px; padding: 8px 0 2px; }
+    .step-lbl { font-size: 10px; }
+    .step-time { font-size: 9px; }
+    .drawer { max-width: 100%; border-left: 0; }
+    .modal { max-width: 100%; }
+  }
 </style>
 </head>
 <body>

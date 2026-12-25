@@ -3,6 +3,7 @@ import {
   AlertCircle,
   Check,
   ChevronDown,
+  Code2,
   Loader2,
   Maximize2,
   Minimize2,
@@ -11,6 +12,7 @@ import {
   PanelLeftClose,
   Plus,
   Settings,
+  SlidersHorizontal,
   Smartphone,
   X,
 } from 'lucide-react';
@@ -31,6 +33,10 @@ interface HeaderBarProps {
   onViewModeChange: (mode: ViewMode) => void;
   sidebarOpen: boolean;
   onToggleSidebar: () => void;
+  designPanelOpen: boolean;
+  onToggleDesignPanel: () => void;
+  showCode: boolean;
+  onToggleCode: () => void;
   isLiveGemini: boolean;
   hasServerKey: boolean;
   geminiApiKey: string;
@@ -71,6 +77,10 @@ export function HeaderBar({
   onViewModeChange,
   sidebarOpen,
   onToggleSidebar,
+  designPanelOpen,
+  onToggleDesignPanel,
+  showCode,
+  onToggleCode,
   isLiveGemini,
   hasServerKey,
   geminiApiKey,
@@ -106,15 +116,9 @@ export function HeaderBar({
   useEffect(() => {
     const onPointerDown = (e: MouseEvent) => {
       const target = e.target as Node;
-      if (pocRef.current && !pocRef.current.contains(target)) {
-        setPocMenuOpen(false);
-      }
-      if (versionRef.current && !versionRef.current.contains(target)) {
-        setVersionMenuOpen(false);
-      }
-      if (geminiRef.current && !geminiRef.current.contains(target)) {
-        setGeminiPopoverOpen(false);
-      }
+      if (pocRef.current && !pocRef.current.contains(target)) setPocMenuOpen(false);
+      if (versionRef.current && !versionRef.current.contains(target)) setVersionMenuOpen(false);
+      if (geminiRef.current && !geminiRef.current.contains(target)) setGeminiPopoverOpen(false);
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -154,9 +158,9 @@ export function HeaderBar({
   };
 
   return (
-    <header className="relative z-40 h-12 shrink-0 px-3 flex items-center justify-between gap-2 bg-[#09090b] border-b border-white/[0.08]">
-      {/* Left: Toggle + Mark + Brand / POC Switcher + Version Dropdown */}
-      <div className="flex items-center gap-2 min-w-0">
+    <header className="relative z-40 h-12 shrink-0 px-2.5 sm:px-3 flex items-center justify-between gap-2 bg-[#09090b] border-b border-white/[0.08] overflow-visible">
+      {/* Left: min-w-0 flex-1 prevents pushing right-side Üret button off screen */}
+      <div className="flex items-center gap-1.5 min-w-0 flex-1">
         <button
           type="button"
           onClick={onToggleSidebar}
@@ -170,24 +174,25 @@ export function HeaderBar({
           )}
         </button>
 
-        <div className="flex items-center gap-1.5 min-w-0">
+        {/* Minimal Geometric Brand Mark */}
+        <div className="flex items-center gap-1.5 min-w-0 shrink">
           <div className="h-5 w-5 shrink-0 rounded-[5px] bg-zinc-100 flex items-center justify-center">
             <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true">
-              <path d="M2 2.5h5.5a2.25 2.25 0 0 1 0 4.5H4.5V10H2V2.5Z" fill="#09090b" />
+              <path d="M1.5 2h9v2H7.2v6H4.8V4H1.5V2Z" fill="#09090b" />
             </svg>
           </div>
-          <span className="hidden sm:inline text-[13px] font-semibold tracking-tight text-zinc-100 shrink-0">
-            PitchForge
+          <span className="hidden md:inline text-[13px] font-semibold tracking-tight text-zinc-100 shrink-0">
+            Tasarlaya<span className="text-zinc-400 font-medium">NTT</span>
           </span>
-          <span className="hidden sm:inline text-zinc-700 text-xs select-none">/</span>
+          <span className="hidden md:inline text-zinc-700 text-xs select-none shrink-0">/</span>
 
-          {/* Clickable POC Switcher Dropdown */}
-          <div ref={pocRef} className="relative min-w-0">
+          {/* Clickable Project / POC Switcher */}
+          <div ref={pocRef} className="relative min-w-0 shrink">
             <button
               type="button"
               onClick={() => setPocMenuOpen((o) => !o)}
-              className="h-7 px-2 -ml-1 rounded-md hover:bg-white/[0.06] text-[13px] font-medium text-zinc-200 flex items-center gap-1 transition cursor-pointer min-w-0 max-w-[230px]"
-              title="POC değiştir veya yeni oluştur"
+              className="h-7 px-1.5 rounded-md hover:bg-white/[0.06] text-[12.5px] font-medium text-zinc-200 flex items-center gap-1 transition cursor-pointer min-w-0 max-w-full"
+              title="Proje değiştir veya yeni tasarım oluştur"
             >
               <span className="truncate">{clientName}</span>
               <ChevronDown className="w-3 h-3 text-zinc-500 shrink-0" />
@@ -203,7 +208,7 @@ export function HeaderBar({
                   className="absolute left-0 top-full mt-1.5 w-72 rounded-xl bg-[#141417] border border-white/[0.1] shadow-2xl shadow-black/80 py-1.5 z-50"
                 >
                   <div className="px-3 py-1 text-[10px] font-medium uppercase tracking-wider text-zinc-500">
-                    POC Demoları
+                    Projeler
                   </div>
                   <div className="max-h-64 overflow-y-auto px-1">
                     {projects.map((proj) => {
@@ -251,7 +256,7 @@ export function HeaderBar({
                       className="w-full px-2.5 py-2 rounded-lg text-left flex items-center gap-2 text-xs font-medium text-zinc-200 hover:bg-white/[0.08] transition cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
-                      <span>Yeni POC</span>
+                      <span>Yeni Tasarım</span>
                     </button>
                   </div>
                 </motion.div>
@@ -265,11 +270,11 @@ export function HeaderBar({
           <button
             type="button"
             onClick={() => setVersionMenuOpen((v) => !v)}
-            className="h-6 px-2 rounded-md bg-white/[0.05] hover:bg-white/[0.09] border border-white/[0.08] text-[11px] font-mono text-zinc-300 flex items-center gap-1 transition cursor-pointer tabular-nums"
+            className="h-6 px-1.5 rounded-md bg-white/[0.05] hover:bg-white/[0.09] border border-white/[0.08] text-[10.5px] font-mono text-zinc-300 flex items-center gap-0.5 transition cursor-pointer tabular-nums"
             title="Sürüm geçmişi"
           >
             <span>v{activeVersion.versionNumber}</span>
-            <ChevronDown className="w-3 h-3 text-zinc-500" />
+            <ChevronDown className="w-2.5 h-2.5 text-zinc-500" />
           </button>
 
           <AnimatePresence>
@@ -321,8 +326,8 @@ export function HeaderBar({
         </div>
       </div>
 
-      {/* Center: Single Monochrome Segmented View Switch */}
-      <div className="flex items-center p-0.5 rounded-lg bg-[#141417] border border-white/[0.08]">
+      {/* Center: Compact Segmented Toggle */}
+      <div className="shrink-0 flex items-center p-0.5 rounded-lg bg-[#141417] border border-white/[0.08]">
         {VIEW_MODES.map((m) => {
           const active = viewMode === m.id;
           return (
@@ -330,7 +335,7 @@ export function HeaderBar({
               key={m.id}
               type="button"
               onClick={() => onViewModeChange(m.id)}
-              className={`relative px-2.5 sm:px-3 py-1 rounded-md text-[11.5px] font-medium transition cursor-pointer whitespace-nowrap ${
+              className={`relative px-2 sm:px-2.5 py-1 rounded-md text-[11px] font-medium transition cursor-pointer whitespace-nowrap ${
                 active ? 'text-zinc-100' : 'text-zinc-500 hover:text-zinc-300'
               }`}
             >
@@ -347,8 +352,9 @@ export function HeaderBar({
         })}
       </div>
 
-      {/* Right: Gemini Inline Popover + Fullscreen + Settings + White CTA */}
-      <div className="flex items-center gap-1.5 shrink-0">
+      {/* Right: Compact Action Cluster (never clips) */}
+      <div className="shrink-0 flex items-center gap-1 justify-end">
+        {/* Gemini inline trigger */}
         <div ref={geminiRef} className="relative">
           <button
             type="button"
@@ -356,7 +362,7 @@ export function HeaderBar({
               setTestState(null);
               setGeminiPopoverOpen((o) => !o);
             }}
-            className="h-7 px-2.5 rounded-md bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-[11.5px] font-medium text-zinc-300 hover:text-zinc-100 flex items-center gap-1.5 transition cursor-pointer"
+            className="h-7 px-2 rounded-md bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-[11px] font-medium text-zinc-300 hover:text-zinc-100 flex items-center gap-1.5 transition cursor-pointer"
             title={isLiveGemini ? 'Gemini bağlı' : 'Gemini API bağla'}
           >
             <span
@@ -368,7 +374,7 @@ export function HeaderBar({
                     : 'bg-zinc-500'
               }`}
             />
-            <span className="hidden sm:inline">Gemini</span>
+            <span className="hidden lg:inline">Gemini</span>
           </button>
 
           <AnimatePresence>
@@ -477,6 +483,34 @@ export function HeaderBar({
           </AnimatePresence>
         </div>
 
+        {/* Live Design Panel Toggle */}
+        <button
+          type="button"
+          onClick={onToggleDesignPanel}
+          className={`h-7 w-7 flex items-center justify-center rounded-md transition cursor-pointer ${
+            designPanelOpen
+              ? 'bg-white/[0.12] text-zinc-100'
+              : 'text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06]'
+          }`}
+          title="Tasarım Paneli"
+        >
+          <SlidersHorizontal className="w-3.5 h-3.5" />
+        </button>
+
+        {/* Live HTML Code Editor Toggle */}
+        <button
+          type="button"
+          onClick={onToggleCode}
+          className={`h-7 w-7 flex items-center justify-center rounded-md transition cursor-pointer ${
+            showCode
+              ? 'bg-white/[0.12] text-zinc-100'
+              : 'text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06]'
+          }`}
+          title="Kod Editörü"
+        >
+          <Code2 className="w-3.5 h-3.5" />
+        </button>
+
         <button
           type="button"
           onClick={onToggleFullscreen}
@@ -505,7 +539,7 @@ export function HeaderBar({
         <button
           type="button"
           onClick={onOpenExport}
-          className="h-7 px-3 ml-0.5 rounded-md bg-white hover:bg-zinc-200 text-zinc-950 font-semibold text-[12px] transition active:scale-[0.98] cursor-pointer"
+          className="h-7 px-2.5 ml-0.5 rounded-md bg-white hover:bg-zinc-200 text-zinc-950 font-semibold text-[11.5px] transition active:scale-[0.98] cursor-pointer shrink-0"
         >
           Üret
         </button>

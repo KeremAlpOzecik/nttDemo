@@ -1,5 +1,20 @@
 export type ViewMode = 'desktop' | 'mobile' | 'split';
 
+export interface ReferenceImage {
+  id: string;
+  name: string;
+  mimeType: string;
+  dataUrl: string;
+  base64: string;
+}
+
+export interface DesignOverrides {
+  primary?: string;
+  themeMode?: 'default' | 'dark' | 'light';
+  radiusPx?: number | null;
+  fontFamily?: 'system' | 'sans' | 'serif' | 'mono';
+}
+
 export interface FirebaseConfig {
   apiKey: string;
   authDomain: string;

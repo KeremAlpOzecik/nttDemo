@@ -1,10 +1,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Columns2, Loader2, Monitor, Smartphone, X } from 'lucide-react';
+import { AlertTriangle, Check, Columns2, Loader2, Monitor, Smartphone, X } from 'lucide-react';
 import type { AppBlueprint, ViewMode } from '../../types/studio';
 import { DesktopFrame, MobileFrame } from './DeviceFrame';
 import { DynamicAppRenderer } from './DynamicAppRenderer';
-import { SandboxIframe } from './SandboxIframe';
+import {
+  SandboxIframe,
+  type LayoutAuditResult,
+  type PreviewDesignOverrides,
+} from './SandboxIframe';
 
 export interface PreviewStageProps {
   blueprint: AppBlueprint;
@@ -15,6 +19,10 @@ export interface PreviewStageProps {
   isGenerating?: boolean;
   onSelfHealError?: (errorMsg: string) => void;
   onQuickApproveExport?: () => void;
+  designOverrides?: PreviewDesignOverrides;
+  showCode?: boolean;
+  onDirectHtmlChange?: (newHtml: string) => void;
+  onAutoFixResponsive?: () => void;
 }
 
 export const PreviewStage: React.FC<PreviewStageProps> = ({
@@ -25,6 +33,10 @@ export const PreviewStage: React.FC<PreviewStageProps> = ({
   onToggleFullscreen,
   isGenerating = false,
   onSelfHealError,
+  designOverrides,
+  showCode = false,
+  onDirectHtmlChange,
+  onAutoFixResponsive,
 }) => {
   const [activePageId, setActivePageId] = useState<string>(blueprint.pages[0]?.id || '');
   const [refreshSeed, setRefreshSeed] = useState(0);
@@ -32,6 +44,12 @@ export const PreviewStage: React.FC<PreviewStageProps> = ({
     Record<string, Record<string, string | number>[]>
   >({});
   const [dismissedAlertIds, setDismissedAlertIds] = useState<string[]>([]);
+  const [layoutAudit, setLayoutAudit] = useState<LayoutAuditResult>({
+    hasOverflow: false,
+    overflowPx: 0,
+  });
+  const [draftHtml, setDraftHtml] = useState<string>(blueprint.customHtmlOverlay || '');
+  const [codeApplied, setCodeApplied] = useState(false);
 
   useEffect(() => {
     if (!blueprint.pages.some((p) => p.id === activePageId)) {
@@ -43,6 +61,11 @@ export const PreviewStage: React.FC<PreviewStageProps> = ({
     setCustomRowsByPage({});
     setDismissedAlertIds([]);
   }, [blueprint.appName]);
+
+  useEffect(() => {
+    setDraftHtml(blueprint.customHtmlOverlay || '');
+    setLayoutAudit({ hasOverflow: false, overflowPx: 0 });
+  }, [blueprint.customHtmlOverlay, viewMode]);
 
   useEffect(() => {
     if (!isFullscreen) return;
@@ -64,10 +87,32 @@ export const PreviewStage: React.FC<PreviewStageProps> = ({
     setDismissedAlertIds((prev) => (prev.includes(alertId) ? prev : [...prev, alertId]));
   }, []);
 
+  const handleLayoutAudit = useCallback((audit: LayoutAuditResult) => {
+    setLayoutAudit((prev) => {
+      if (prev.hasOverflow === audit.hasOverflow && prev.overflowPx === audit.overflowPx) {
+        return prev;
+      }
+      return audit;
+    });
+  }, []);
+
+  const handleApplyHtml = () => {
+    onDirectHtmlChange?.(draftHtml);
+    setCodeApplied(true);
+    setTimeout(() => setCodeApplied(false), 1800);
+  };
+
   const hasSandboxHtml = Boolean(blueprint.customHtmlOverlay && blueprint.customHtmlOverlay.trim());
   const useSandbox = hasSandboxHtml && blueprint.renderMode !== 'blueprint';
 
-  const isDark = blueprint.theme.mode === 'dark';
+  const isDark =
+    designOverrides?.themeMode === 'dark'
+      ? true
+      : designOverrides?.themeMode === 'light'
+        ? false
+        : blueprint.theme.mode === 'dark';
+
+  const isDirty = draftHtml !== (blueprint.customHtmlOverlay || '');
 
   const renderViewportContent = (mode: 'desktop' | 'mobile') => {
     if (useSandbox && blueprint.customHtmlOverlay) {
@@ -76,7 +121,9 @@ export const PreviewStage: React.FC<PreviewStageProps> = ({
           key={`sb-${mode}-${refreshSeed}`}
           html={blueprint.customHtmlOverlay}
           title={blueprint.appName}
+          designOverrides={designOverrides}
           onError={onSelfHealError}
+          onLayoutAudit={mode === 'mobile' || viewMode !== 'split' ? handleLayoutAudit : undefined}
         />
       );
     }
@@ -146,44 +193,107 @@ export const PreviewStage: React.FC<PreviewStageProps> = ({
         </div>
       )}
 
-      {/* Clean Obsidian Stage */}
+      {/* Clean Obsidian Stage or Live Code Editor */}
       <div className="relative min-h-0 flex-1 overflow-hidden bg-[#09090b] p-3">
-        <div className="relative z-10 h-full w-full">
-          {viewMode === 'desktop' && (
-            <DesktopFrame
-              domain={blueprint.domainPreview}
-              isDark={isDark}
-              onRefresh={() => setRefreshSeed((s) => s + 1)}
-            >
-              {renderViewportContent('desktop')}
-            </DesktopFrame>
-          )}
-
-          {viewMode === 'mobile' && (
-            <MobileFrame isDark={isDark} scale="normal">
-              {renderViewportContent('mobile')}
-            </MobileFrame>
-          )}
-
-          {viewMode === 'split' && (
-            <div className="flex h-full w-full flex-col gap-3 overflow-auto xl:flex-row">
-              <div className="min-h-[460px] min-w-0 flex-1">
-                <DesktopFrame
-                  domain={blueprint.domainPreview}
-                  isDark={isDark}
-                  onRefresh={() => setRefreshSeed((s) => s + 1)}
-                >
-                  {renderViewportContent('desktop')}
-                </DesktopFrame>
+        {showCode ? (
+          <div className="flex h-full w-full flex-col overflow-hidden rounded-xl border border-white/[0.08] bg-[#0e0e11]">
+            <div className="flex h-10 shrink-0 items-center justify-between border-b border-white/[0.08] bg-[#111114] px-3.5">
+              <div className="flex items-center gap-2 text-xs">
+                <span className="font-mono font-medium text-zinc-200">index.html</span>
+                <span className="text-[11px] text-zinc-500 tabular-nums">
+                  {draftHtml.split('\n').length} satır
+                </span>
+                {isDirty && (
+                  <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
+                    Değiştirildi
+                  </span>
+                )}
               </div>
-              <div className="flex shrink-0 items-center justify-center xl:w-[336px]">
-                <MobileFrame isDark={isDark} scale="split">
-                  {renderViewportContent('mobile')}
-                </MobileFrame>
-              </div>
+              <button
+                type="button"
+                onClick={handleApplyHtml}
+                disabled={!isDirty && !codeApplied}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition-colors ${
+                  codeApplied
+                    ? 'bg-emerald-500 text-zinc-950'
+                    : isDirty
+                      ? 'bg-white text-zinc-950 hover:bg-zinc-200'
+                      : 'cursor-not-allowed bg-white/[0.06] text-zinc-500'
+                }`}
+              >
+                {codeApplied ? (
+                  <>
+                    <Check className="h-3.5 w-3.5" />
+                    Uygulandı
+                  </>
+                ) : (
+                  'Uygula'
+                )}
+              </button>
             </div>
+            <textarea
+              value={draftHtml}
+              onChange={(e) => setDraftHtml(e.target.value)}
+              spellCheck={false}
+              placeholder="HTML5 + CSS3 + JS kodunu buraya yapıştırın veya düzenleyin..."
+              className="min-h-0 flex-1 resize-none bg-[#0b0b0e] p-4 font-mono text-[12px] leading-relaxed text-zinc-200 outline-none placeholder:text-zinc-600"
+            />
+          </div>
+        ) : (
+          <div className="relative z-10 h-full w-full">
+            {viewMode === 'desktop' && (
+              <DesktopFrame
+                domain={blueprint.domainPreview}
+                isDark={isDark}
+                onRefresh={() => setRefreshSeed((s) => s + 1)}
+              >
+                {renderViewportContent('desktop')}
+              </DesktopFrame>
+            )}
+
+            {viewMode === 'mobile' && (
+              <MobileFrame isDark={isDark} scale="normal">
+                {renderViewportContent('mobile')}
+              </MobileFrame>
+            )}
+
+            {viewMode === 'split' && (
+              <div className="flex h-full w-full flex-col gap-3 overflow-auto xl:flex-row">
+                <div className="min-h-[460px] min-w-0 flex-1">
+                  <DesktopFrame
+                    domain={blueprint.domainPreview}
+                    isDark={isDark}
+                    onRefresh={() => setRefreshSeed((s) => s + 1)}
+                  >
+                    {renderViewportContent('desktop')}
+                  </DesktopFrame>
+                </div>
+                <div className="flex shrink-0 items-center justify-center xl:w-[336px]">
+                  <MobileFrame isDark={isDark} scale="split">
+                    {renderViewportContent('mobile')}
+                  </MobileFrame>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Unobtrusive Overflow Auto-Fix Pill */}
+        <AnimatePresence>
+          {!showCode && !isFullscreen && layoutAudit.hasOverflow && onAutoFixResponsive && (
+            <motion.button
+              type="button"
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 8 }}
+              onClick={onAutoFixResponsive}
+              className="absolute bottom-5 right-5 z-30 inline-flex items-center gap-2 rounded-full border border-amber-500/35 bg-[#16130d]/95 px-3.5 py-2 text-[11px] font-medium text-amber-200 shadow-2xl backdrop-blur-md transition-colors hover:border-amber-400/60 hover:bg-[#1f1a10]"
+            >
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+              <span>Taşma algılandı · Mobil Uyumu Düzelt</span>
+            </motion.button>
           )}
-        </div>
+        </AnimatePresence>
 
         {/* Minimal Generating Indicator */}
         <AnimatePresence>

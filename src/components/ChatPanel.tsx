@@ -1,8 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowUp, Loader2, Mic, Square, X } from 'lucide-react';
+import { ArrowUp, ImagePlus, Loader2, Mic, Square, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
-import type { ChatMessage, RevisionVersion } from '../types/studio';
+import type { ChatMessage, ReferenceImage, RevisionVersion } from '../types/studio';
 import { useVoiceRecorder } from '../hooks/useVoiceRecorder';
+import {
+  extractClipboardImageFiles,
+  MAX_REFERENCE_IMAGES,
+  processImageFiles,
+} from '../services/imageUtils';
 
 interface ChatPanelProps {
   messages: ChatMessage[];
@@ -10,8 +15,14 @@ interface ChatPanelProps {
   activeVersionId: string;
   pocCategory?: 'sap-portal' | 'field-mobile' | 'consumer-mobile' | 'custom';
   isGenerating: boolean;
-  onSendText: (text: string) => void;
-  onSendVoice: (audioBase64: string, mimeType: string, transcript: string, durationSec: number) => void;
+  onSendText: (text: string, images?: ReferenceImage[]) => void;
+  onSendVoice: (
+    audioBase64: string,
+    mimeType: string,
+    transcript: string,
+    durationSec: number,
+    images?: ReferenceImage[]
+  ) => void;
   onSelectVersion: (versionId: string) => void;
 }
 
@@ -38,22 +49,35 @@ export function ChatPanel({
   onSendVoice,
   onSelectVersion,
 }: ChatPanelProps) {
-  const initialChips =
-    CHIPS_BY_CATEGORY[pocCategory ?? 'sap-portal'] ?? CHIPS_BY_CATEGORY.custom!;
   const [draft, setDraft] = useState('');
+  const [attachedImages, setAttachedImages] = useState<ReferenceImage[]>([]);
+  const [isDragging, setIsDragging] = useState(false);
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const voice = useVoiceRecorder();
+
+  const initialChips =
+    CHIPS_BY_CATEGORY[pocCategory ?? 'sap-portal'] ?? CHIPS_BY_CATEGORY.custom!;
 
   useEffect(() => {
     scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, isGenerating]);
 
+  const addImages = async (files: FileList | File[]) => {
+    const processed = await processImageFiles(files, attachedImages.length);
+    if (processed.length > 0) {
+      setAttachedImages((prev) => [...prev, ...processed].slice(0, MAX_REFERENCE_IMAGES));
+    }
+  };
+
   const handleSubmit = () => {
     const trimmed = draft.trim();
-    if (!trimmed || isGenerating) return;
-    onSendText(trimmed);
+    if ((!trimmed && attachedImages.length === 0) || isGenerating) return;
+    const textToSend = trimmed || 'Eklediğim referans görsele göre tasarımı güncelle.';
+    onSendText(textToSend, attachedImages.length > 0 ? attachedImages : undefined);
     setDraft('');
+    setAttachedImages([]);
     if (textareaRef.current) {
       textareaRef.current.style.height = 'auto';
     }
@@ -66,12 +90,27 @@ export function ChatPanel({
     }
   };
 
+  const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const imgFiles = extractClipboardImageFiles(e);
+    if (imgFiles.length > 0) {
+      e.preventDefault();
+      void addImages(imgFiles);
+    }
+  };
+
   const handleMicToggle = async () => {
     if (isGenerating) return;
     if (voice.isRecording) {
       const result = await voice.stopRecording();
       if (result) {
-        onSendVoice(result.audioBase64, result.mimeType, result.transcript, result.durationSec);
+        onSendVoice(
+          result.audioBase64,
+          result.mimeType,
+          result.transcript,
+          result.durationSec,
+          attachedImages.length > 0 ? attachedImages : undefined
+        );
+        setAttachedImages([]);
       }
     } else {
       await voice.startRecording();
@@ -81,7 +120,40 @@ export function ChatPanel({
   const showInitialChips = messages.length === 1 && !isGenerating;
 
   return (
-    <section className="flex flex-col h-full min-h-0 bg-[#111113] border-r border-white/[0.08]">
+    <section
+      className="flex flex-col h-full min-h-0 bg-[#111113] border-r border-white/[0.08] relative"
+      onDragOver={(e) => {
+        e.preventDefault();
+        if (!isDragging) setIsDragging(true);
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) setIsDragging(false);
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        setIsDragging(false);
+        if (e.dataTransfer.files?.length) {
+          void addImages(e.dataTransfer.files);
+        }
+      }}
+    >
+      {/* Drag overlay */}
+      <AnimatePresence>
+        {isDragging && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="absolute inset-2 z-30 rounded-xl border-2 border-dashed border-white/30 bg-[#09090b]/85 flex items-center justify-center pointer-events-none"
+          >
+            <div className="text-xs font-medium text-zinc-200 flex items-center gap-2">
+              <ImagePlus className="w-4 h-4" />
+              <span>Referans görseli bırakın (maks. {MAX_REFERENCE_IMAGES})</span>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* Messages */}
       <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3 min-h-0">
         {messages.map((msg) => {
@@ -131,14 +203,14 @@ export function ChatPanel({
         {isGenerating && (
           <div className="flex items-center gap-2 text-xs text-zinc-500 py-1">
             <Loader2 className="w-3.5 h-3.5 animate-spin text-zinc-400" />
-            <span>Güncelleniyor...</span>
+            <span>Tasarlanıyor...</span>
           </div>
         )}
 
         <div ref={scrollEndRef} />
       </div>
 
-      {/* Initial quiet chips (only on untouched session) */}
+      {/* Initial quiet chips */}
       <AnimatePresence>
         {showInitialChips && (
           <motion.div
@@ -231,9 +303,57 @@ export function ChatPanel({
         )}
       </AnimatePresence>
 
-      {/* Minimal Floating Composer */}
+      {/* Composer with Attached Reference Thumbnails */}
       <div className="shrink-0 p-3 pt-1">
-        <div className="flex items-end gap-1.5 p-1.5 rounded-xl bg-[#09090b] border border-white/[0.1] focus-within:border-white/[0.24] transition">
+        {attachedImages.length > 0 && (
+          <div className="flex items-center gap-2 mb-2 px-1">
+            {attachedImages.map((img) => (
+              <div
+                key={img.id}
+                className="relative group w-12 h-12 rounded-lg overflow-hidden border border-white/[0.14] bg-[#09090b] shrink-0"
+                title={img.name}
+              >
+                <img src={img.dataUrl} alt={img.name} className="w-full h-full object-cover" />
+                <button
+                  type="button"
+                  onClick={() =>
+                    setAttachedImages((prev) => prev.filter((item) => item.id !== img.id))
+                  }
+                  className="absolute top-0.5 right-0.5 h-4 w-4 rounded-full bg-black/80 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition cursor-pointer"
+                  title="Kaldır"
+                >
+                  <X className="w-2.5 h-2.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/*"
+          multiple
+          className="hidden"
+          onChange={(e) => {
+            if (e.target.files?.length) {
+              void addImages(e.target.files);
+            }
+            e.target.value = '';
+          }}
+        />
+
+        <div className="flex items-end gap-1 p-1.5 rounded-xl bg-[#09090b] border border-white/[0.1] focus-within:border-white/[0.24] transition">
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={isGenerating || attachedImages.length >= MAX_REFERENCE_IMAGES}
+            title="Referans görsel / ekran ekle (Ctrl+V desteklenir)"
+            className="shrink-0 h-8 w-8 rounded-lg flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] transition cursor-pointer disabled:opacity-35"
+          >
+            <ImagePlus className="w-4 h-4" />
+          </button>
+
           <button
             type="button"
             onClick={handleMicToggle}
@@ -266,14 +386,15 @@ export function ChatPanel({
               e.target.style.height = `${Math.min(120, e.target.scrollHeight)}px`;
             }}
             onKeyDown={handleKeyDown}
-            placeholder="Değişiklik yaz veya konuş..."
+            onPaste={handlePaste}
+            placeholder="Değişiklik yaz, konuş veya görsel yapıştır..."
             className="flex-1 bg-transparent text-[13px] text-zinc-100 placeholder:text-zinc-500 resize-none focus:outline-none py-1.5 px-1 min-h-[34px] max-h-[120px] leading-snug"
           />
 
           <button
             type="button"
             onClick={handleSubmit}
-            disabled={isGenerating || !draft.trim()}
+            disabled={isGenerating || (!draft.trim() && attachedImages.length === 0)}
             title="Gönder"
             className="shrink-0 h-8 w-8 rounded-lg bg-white hover:bg-zinc-200 disabled:bg-white/[0.06] disabled:text-zinc-600 text-zinc-950 flex items-center justify-center transition cursor-pointer disabled:cursor-not-allowed"
           >

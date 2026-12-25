@@ -9,6 +9,7 @@ import path from 'node:path';
 import {
   computeAttemptTimeoutMs,
   extractCandidateText,
+  normalizeReferenceImages,
   parseGeminiEnvelope,
 } from '../api/_geminiCore.mjs';
 import {
@@ -483,7 +484,27 @@ try {
   assert.equal(computeAttemptTimeoutMs(21_500, false), 21_500);
   assert.equal(computeAttemptTimeoutMs(3_000, false), 10_000);
 
-  console.log('PASS: server/test-bridge.mjs (14/14 groups)');
+  // 15. Multimodal reference image normalization (max 3 valid image/* non-empty entries)
+  const normImages = normalizeReferenceImages([
+    { mimeType: 'IMAGE/JPEG', data: 'IMG1', name: 'ref1.jpg' },
+    { mimeType: 'application/pdf', data: 'BAD_MIME' },
+    { mimeType: 'image/png', data: '   ' },
+    { mimeType: 'image/png', data: 'IMG2' },
+    { mimeType: 'image/webp', data: 'IMG3' },
+    { mimeType: 'image/png', data: 'IMG4_CAPPED' },
+  ]);
+  assert.equal(normImages.length, 3);
+  assert.deepEqual(
+    normImages.map((i) => ({ mimeType: i.mimeType, data: i.data })),
+    [
+      { mimeType: 'image/jpeg', data: 'IMG1' },
+      { mimeType: 'image/png', data: 'IMG2' },
+      { mimeType: 'image/webp', data: 'IMG3' },
+    ]
+  );
+  assert.deepEqual(normalizeReferenceImages(null), []);
+
+  console.log('PASS: server/test-bridge.mjs (15/15 groups)');
 } finally {
   await new Promise((resolve) => server.close(resolve));
   fs.rmSync(tmpBase, { recursive: true, force: true });

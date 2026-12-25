@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "PitchForge Studio",
+  "productName": "TasarlayaNTT",
   "version": "1.0.0",
   "identifier": "com.pitchforge.studio",
   "build": {
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "PitchForge Studio — AI Satış & Prototip Stüdyosu",
+        "title": "TasarlayaNTT — AI Tasarım & POC Stüdyosu",
         "width": 1440,
         "height": 900,
         "minWidth": 1100,

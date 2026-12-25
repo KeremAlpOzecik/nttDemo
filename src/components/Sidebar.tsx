@@ -55,7 +55,7 @@ export function Sidebar({
                 className="w-full h-8 px-3 rounded-lg bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
-                Yeni POC
+                Yeni Tasarım
               </button>
             </div>
 

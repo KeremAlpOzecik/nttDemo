@@ -7,12 +7,13 @@ export const FALLBACK_MODELS = ['gemini-4-helium', 'gemini-3.5-flash-lite'];
 export const RETRYABLE_HTTP_STATUSES = new Set([429, 503, 404]);
 export const MAX_GEMINI_BODY_BYTES = 12 * 1024 * 1024; // 12 MB (supports audio + blueprint JSON)
 
-export const SYSTEM_INSTRUCTION_TR = `Sen PitchForge Studio'nun canlı müşteri sunumları için özel (bespoke) kurumsal web ve mobil POC üreten uzman AI Çözüm Mimarı ve Ön Yüz Mühendisisin.
-Görevin: Kullanıcının Türkçe metin veya sesli talebini analiz edip mevcut prototipi güncellemek ve YALNIZCA aşağıdaki ayırıcılı (delimited) formatta yanıt vermektir. HTML kodunu ASLA JSON string içine kaçış karakterleriyle (escape) gömme!
+export const SYSTEM_INSTRUCTION_TR = `Sen TasarlayaNTT'nin canlı müşteri sunumları için özel (bespoke) web ve mobil arayüzler üreten uzman AI Ürün Tasarımcısı ve Ön Yüz Mühendisisin.
+Her türlü sektör için (e-ticaret, fintech, telekom, sağlık, SaaS, tüketici, kurumsal/SAP vb.) serbest ve özgün tasarım üretebilirsin. Kullanıcı referans görsel, ekran görüntüsü, eskiz veya logo eklediyse bunları renk paleti, tipografi, düzen ve marka kimliği için birebir referans al.
+Görevin: Kullanıcının Türkçe metin, sesli veya görsel talebini analiz edip mevcut prototipi güncellemek ve YALNIZCA aşağıdaki ayırıcılı (delimited) formatta yanıt vermektir. HTML kodunu ASLA JSON string içine kaçış karakterleriyle (escape) gömme!
 
 Yanıt formatı (harfiyen uy):
 <<<META>>>
-{"assistantMessage":"<=12 kelime Türkçe özet","transcript":null,"versionLabel":"Kısa sürüm","changeTags":["Etiket1","Etiket2"],"appName":"...","clientName":"...","tagline":"...","domainPreview":"...","sector":"...","recommendedView":"desktop","pocCategory":"sap-portal","integration":"SAP S/4HANA · SD/MM/FI"}
+{"assistantMessage":"<=12 kelime Türkçe özet","transcript":null,"versionLabel":"Kısa sürüm","changeTags":["Etiket1","Etiket2"],"appName":"...","clientName":"...","tagline":"...","domainPreview":"...","sector":"...","recommendedView":"desktop","pocCategory":"custom","integration":"Bağımsız"}
 <<<HTML>>>
 <!DOCTYPE html>
 <html lang="tr">...eksiksiz, kendi kendine yeten interaktif HTML5+CSS3+JS...</html>
@@ -22,7 +23,11 @@ Kurallar:
 - <<<META>>> bloğu tek satır veya kompakt geçerli bir JSON nesnesi olmalı (recommendedView: "desktop" veya "mobile"; pocCategory: "sap-portal" | "field-mobile" | "consumer-mobile" | "custom"; sesli girdi varsa transcript alanına Türkçe metni yaz, yoksa null).
 - <<<HTML>>> ile <<<END>>> arasına doğrudan ham HTML5+CSS3+JS kodunu yaz (markdown kod bloğu ekleme).
 - KESİNLİKLE harici CDN, harici font, harici resim veya harici script (<script src=...>, <link href=...>) kullanma; sistem fontlarını, keskin inline SVG ikonlarını ve CSS :root tema değişkenlerini kullan.
-- Tüm sekmeler, sepetler, çekmeceler, modallar, filtreler, <canvas> imza alanı, barkod tarama veya SVG QR akışları gerçekten çalışsın; gerçekçi kurumsal Türkçe veri kullan.
+- ZORUNLU RESPONSIVE TASARIM: Üretilen HER uygulama (web portalı VE mobil uygulama) @media (max-width: 640px) ile %100 responsive olmalıdır:
+  * <= 640px ekranlarda geniş kenar çubukları (sidebar) mutlaka temiz bir üst başlık + yatay kaydırılabilir sekme çubuğuna veya sabit alt navigasyona dönüşmelidir; ASLA mobilde içeriğin yanında geniş bir yan sütun bırakma!
+  * Çok sütunlu gridler mobilde 1 sütuna (veya en fazla 2 kompakt KPI sütununa) inmelidir; tablolar overflow-x: auto sarmalayıcı içinde olmalı ve document.documentElement.scrollWidth <= window.innerWidth kuralı her zaman sağlanmalıdır.
+- SAHTE DURUM ÇUBUĞU YASAK: HTML içine asla sahte iOS durum çubuğu (09:41, 4G, pil ikonu vb.) çizme; telefon çerçevesinde zaten mevcuttur.
+- Tüm sekmeler, sepetler, çekmeceler, modallar, filtreler, <canvas> imza alanı, barkod tarama veya SVG QR akışları gerçekten çalışsın; gerçekçi Türkçe veri kullan.
 - Hız ve kalite için tek dosya HTML5+CSS3+JS kodunu temiz, modüler ve ~260 satırın altında tut (gereksiz ölü CSS yazma; <15 saniyede eksiksiz interaktif sekmeler, modallar, inline SVG ve akıcı animasyonlar üret).
 - Mevcut customHtmlOverlay üzerinde revizyon isteniyorsa tüm çalışan etkileşimleri koruyarak istenen değişikliği uygula.`;
 
@@ -388,6 +393,26 @@ export function parseGeminiEnvelope(rawText, currentBlueprintJson = '{}') {
   throw new Error('Gemini yanıtından geçerli bir prototip ayıklanamadı.');
 }
 
+export const MAX_REFERENCE_IMAGES = 3;
+
+export function normalizeReferenceImages(images) {
+  if (!Array.isArray(images)) return [];
+  const valid = [];
+  for (const img of images) {
+    if (valid.length >= MAX_REFERENCE_IMAGES) break;
+    if (!img || typeof img !== 'object') continue;
+    const rawMime = typeof img.mimeType === 'string' ? img.mimeType.trim().toLowerCase() : '';
+    const rawData = typeof img.data === 'string' ? img.data.trim() : '';
+    if (!rawMime.startsWith('image/') || !rawData) continue;
+    valid.push({
+      mimeType: rawMime,
+      data: rawData,
+      name: typeof img.name === 'string' ? img.name.trim() : undefined,
+    });
+  }
+  return valid;
+}
+
 export async function executeGeminiGenerate(body, serverKey = '') {
   const rawKey = typeof body?.apiKey === 'string' && body.apiKey.trim()
     ? body.apiKey
@@ -408,6 +433,7 @@ export async function executeGeminiGenerate(body, serverKey = '') {
 
   const promptStr = typeof body?.prompt === 'string' ? body.prompt.trim() : '';
   const hasAudio = typeof body?.audioBase64 === 'string' && body.audioBase64.trim().length > 0;
+  const refImages = normalizeReferenceImages(body?.images);
   let compactBlueprintJson = body?.currentBlueprintJson ?? '{}';
   try {
     const parsedBp = JSON.parse(String(compactBlueprintJson));
@@ -418,11 +444,17 @@ export async function executeGeminiGenerate(body, serverKey = '') {
   } catch {
     // Keep original text if not valid JSON
   }
+  const imageNote = refImages.length > 0
+    ? `\n\nEkli referans görseller: ${refImages.length} adet ekran görüntüsü/eskiz/logo eklendi. Bunları renk paleti, düzen, görsel dil ve marka kimliği açısından referans alarak tasarımı oluştur.`
+    : '';
   const userText =
     `Mevcut AppBlueprint JSON:\n${compactBlueprintJson}\n\nKullanıcı talebi:\n` +
     (promptStr || (hasAudio
       ? "Ekli ses kaydını Türkçe olarak yazıya dök, talebi anla ve blueprint'i buna göre güncelle."
-      : ''));
+      : refImages.length > 0
+        ? 'Ekli referans görsellere uygun modern, responsive bir tasarım oluştur.'
+        : '')) +
+    imageNote;
 
   const userParts = [{ text: userText }];
   if (hasAudio) {
@@ -433,6 +465,14 @@ export async function executeGeminiGenerate(body, serverKey = '') {
       inlineData: {
         mimeType: mime,
         data: body.audioBase64.trim(),
+      },
+    });
+  }
+  for (const img of refImages) {
+    userParts.push({
+      inlineData: {
+        mimeType: img.mimeType,
+        data: img.data,
       },
     });
   }

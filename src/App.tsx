@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AppBlueprint,
   ChatMessage,
+  DesignOverrides,
   ProjectSession,
+  ReferenceImage,
   RevisionVersion,
   StudioSettings,
   ViewMode,
@@ -18,6 +20,7 @@ import {
 import { HeaderBar } from './components/HeaderBar';
 import { Sidebar } from './components/Sidebar';
 import { ChatPanel } from './components/ChatPanel';
+import { DesignPanel } from './components/DesignPanel';
 import { SettingsModal } from './components/SettingsModal';
 import { ExportModal } from './components/ExportModal';
 import {
@@ -47,7 +50,13 @@ const DEFAULT_SETTINGS: StudioSettings = {
   geminiModel: DEFAULT_GEMINI_MODEL,
   firebaseConfig: null,
   defaultExportDir: 'C:\\PitchForgeExports',
-  companyName: 'PitchForge Studio',
+  companyName: 'TasarlayaNTT',
+};
+
+const EMPTY_OVERRIDES: DesignOverrides = {
+  themeMode: 'default',
+  radiusPx: null,
+  fontFamily: 'system',
 };
 
 function createUid(prefix: string): string {
@@ -64,8 +73,8 @@ function buildProjectFromBlueprint(
   const v1: RevisionVersion = {
     id: v1Id,
     versionNumber: 1,
-    label: 'İlk POC',
-    summary: `${cloned.clientName} başlangıç POC prototipi`,
+    label: 'İlk Taslak',
+    summary: `${cloned.clientName} başlangıç prototipi`,
     changeTags: [],
     createdAt: now,
     source: 'preset',
@@ -112,6 +121,9 @@ export default function App() {
   );
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [designPanelOpen, setDesignPanelOpen] = useState(false);
+  const [showCode, setShowCode] = useState(false);
+  const [designOverrides, setDesignOverrides] = useState<DesignOverrides>(EMPTY_OVERRIDES);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [newPocOpen, setNewPocOpen] = useState(false);
@@ -277,6 +289,7 @@ export default function App() {
   const handleSelectProject = useCallback(
     (id: string) => {
       setActiveProjectId(id);
+      setDesignOverrides(EMPTY_OVERRIDES);
       const target = projects.find((p) => p.id === id);
       const ver =
         target?.versions.find((v) => v.id === target.activeVersionId) ??
@@ -294,6 +307,7 @@ export default function App() {
       const newProj = buildProjectFromBlueprint(chosenBlueprint);
       setProjects((prev) => [newProj, ...prev]);
       setActiveProjectId(newProj.id);
+      setDesignOverrides(EMPTY_OVERRIDES);
       if (chosenBlueprint.recommendedView) {
         setViewMode(chosenBlueprint.recommendedView);
       }
@@ -332,6 +346,34 @@ export default function App() {
     [activeProject.id]
   );
 
+  const handleDirectHtmlChange = useCallback(
+    (newHtml: string) => {
+      const now = new Date().toISOString();
+      setProjects((prev) =>
+        prev.map((p) => {
+          if (p.id !== activeProject.id) return p;
+          return {
+            ...p,
+            updatedAt: now,
+            versions: p.versions.map((v) =>
+              v.id === activeVersion.id
+                ? {
+                    ...v,
+                    blueprint: {
+                      ...v.blueprint,
+                      renderMode: 'sandbox',
+                      customHtmlOverlay: newHtml,
+                    },
+                  }
+                : v
+            ),
+          };
+        })
+      );
+    },
+    [activeProject.id, activeVersion.id]
+  );
+
   const runRevisionForTarget = useCallback(
     async (
       targetProject: ProjectSession,
@@ -342,6 +384,7 @@ export default function App() {
         audioBase64?: string;
         audioMimeType?: string;
         durationSec?: number;
+        images?: ReferenceImage[];
         fromScratch?: boolean;
       }
     ) => {
@@ -350,11 +393,16 @@ export default function App() {
       const projectId = targetProject.id;
       const now = new Date().toISOString();
       const userMsgId = createUid('msg');
+      const imgNote =
+        payload.images && payload.images.length > 0
+          ? ` (+${payload.images.length} görsel)`
+          : '';
 
       const userMsg: ChatMessage = {
         id: userMsgId,
         role: 'user',
-        content: payload.text.trim() || `Sesli komut (${payload.durationSec ?? 1}s)`,
+        content:
+          (payload.text.trim() || `Sesli komut (${payload.durationSec ?? 1}s)`) + imgNote,
         createdAt: now,
         inputType: payload.inputType,
         transcript: payload.inputType === 'voice' ? payload.text.trim() || undefined : undefined,
@@ -381,6 +429,7 @@ export default function App() {
           presets,
           audioBase64: payload.audioBase64,
           audioMimeType: payload.audioMimeType,
+          images: payload.images,
           fromScratch: payload.fromScratch,
         });
 
@@ -503,21 +552,30 @@ export default function App() {
 
       const themedBlueprint = buildThemedPocBlueprint(baseBp, spec);
       const newProject = buildProjectFromBlueprint(themedBlueprint, {
-        welcomeText: `${spec.clientName} POC hazır. Revizyon için yazın.`,
+        welcomeText: `${spec.clientName} hazır. Revizyon yaz veya görsel ekle.`,
       });
 
       setProjects((prev) => [newProject, ...prev]);
       setActiveProjectId(newProject.id);
+      setDesignOverrides(EMPTY_OVERRIDES);
       setViewMode(spec.recommendedView);
       void persistProjectCloud(newProject);
 
-      // If live Gemini is connected, build a 100% bespoke app from scratch (lean ~120-token metadata!)
       if (isLiveGemini) {
+        const imgHint =
+          spec.images.length > 0
+            ? ` Eklenen ${spec.images.length} referans görselin renk, düzen ve marka hissini doğrudan uygula.`
+            : '';
         void runRevisionForTarget(newProject, themedBlueprint, {
           text: `${spec.clientName} için "${spec.brief}" talebine göre sıfırdan, etkileşimli tek dosyalık HTML5+CSS3+JS ${
-            spec.recommendedView === 'mobile' ? 'mobil uygulama' : 'web portalı'
-          } POC'u tasarla. Entegrasyon: ${spec.integration}. Ana marka rengi: ${spec.accentHex}. Eski şablon içeriği kullanma; tüm veri ve ekranlar ${spec.clientName} sektörüne özel olsun.`,
+            spec.recommendedView === 'mobile'
+              ? 'mobil uygulama'
+              : spec.recommendedView === 'split'
+                ? 'web ve mobil responsive uygulama'
+                : 'web uygulaması'
+          } tasarla. Tasarım dili: ${spec.designStyle}. Entegrasyon: ${spec.integration}. Ana marka rengi: ${spec.accentHex}.${imgHint} Eski şablon içeriği kullanma; tüm ekranlar ve veriler ${spec.clientName} markasına özel olsun.`,
           inputType: 'text',
+          images: spec.images,
           fromScratch: true,
         });
       }
@@ -526,20 +584,31 @@ export default function App() {
   );
 
   const handleSendText = useCallback(
-    (text: string) => {
-      void runRevisionForTarget(activeProject, activeBlueprint, { text, inputType: 'text' });
+    (text: string, images?: ReferenceImage[]) => {
+      void runRevisionForTarget(activeProject, activeBlueprint, {
+        text,
+        inputType: 'text',
+        images,
+      });
     },
     [activeBlueprint, activeProject, runRevisionForTarget]
   );
 
   const handleSendVoice = useCallback(
-    (audioBase64: string, mimeType: string, transcript: string, durationSec: number) => {
+    (
+      audioBase64: string,
+      mimeType: string,
+      transcript: string,
+      durationSec: number,
+      images?: ReferenceImage[]
+    ) => {
       void runRevisionForTarget(activeProject, activeBlueprint, {
         text: transcript,
         inputType: 'voice',
         audioBase64,
         audioMimeType: mimeType,
         durationSec,
+        images,
       });
     },
     [activeBlueprint, activeProject, runRevisionForTarget]
@@ -554,6 +623,13 @@ export default function App() {
     },
     [activeBlueprint, activeProject, runRevisionForTarget]
   );
+
+  const handleAutoFixResponsive = useCallback(() => {
+    void runRevisionForTarget(activeProject, activeBlueprint, {
+      text: 'Mobil görünümdeki yatay taşmayı ve kenar çubuğunu @media (max-width: 640px) ile tam responsive yap',
+      inputType: 'text',
+    });
+  }, [activeBlueprint, activeProject, runRevisionForTarget]);
 
   return (
     <div className="h-screen w-screen flex flex-col overflow-hidden bg-[#09090b] text-zinc-100">
@@ -570,6 +646,10 @@ export default function App() {
         onViewModeChange={setViewMode}
         sidebarOpen={sidebarOpen}
         onToggleSidebar={() => setSidebarOpen((s) => !s)}
+        designPanelOpen={designPanelOpen}
+        onToggleDesignPanel={() => setDesignPanelOpen((d) => !d)}
+        showCode={showCode}
+        onToggleCode={() => setShowCode((c) => !c)}
         isLiveGemini={isLiveGemini}
         hasServerKey={hasServerKey}
         geminiApiKey={settings.geminiApiKey}
@@ -599,7 +679,7 @@ export default function App() {
         )}
 
         {!isFullscreen && (
-          <div className="w-[320px] lg:w-[348px] xl:w-[368px] shrink-0 h-full min-h-0 flex flex-col">
+          <div className="w-[300px] lg:w-[332px] xl:w-[356px] shrink-0 h-full min-h-0 flex flex-col">
             <ChatPanel
               messages={activeProject.messages}
               versions={activeProject.versions}
@@ -623,8 +703,22 @@ export default function App() {
             isGenerating={isGenerating}
             onSelfHealError={handleSelfHealError}
             onQuickApproveExport={() => setExportOpen(true)}
+            designOverrides={designOverrides}
+            showCode={showCode}
+            onDirectHtmlChange={handleDirectHtmlChange}
+            onAutoFixResponsive={handleAutoFixResponsive}
           />
         </main>
+
+        {!isFullscreen && (
+          <DesignPanel
+            open={designPanelOpen}
+            onClose={() => setDesignPanelOpen(false)}
+            overrides={designOverrides}
+            onChange={setDesignOverrides}
+            onReset={() => setDesignOverrides(EMPTY_OVERRIDES)}
+          />
+        )}
       </div>
 
       <NewPocModal

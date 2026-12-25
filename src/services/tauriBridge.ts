@@ -5,6 +5,12 @@ export interface GeminiHistoryEntry {
   text: string;
 }
 
+export interface GeminiImagePayload {
+  mimeType: string;
+  data: string;
+  name?: string;
+}
+
 export interface GeminiBlueprintRequest {
   apiKey: string;
   model: string;
@@ -13,6 +19,7 @@ export interface GeminiBlueprintRequest {
   history: GeminiHistoryEntry[];
   audioBase64?: string;
   audioMimeType?: string;
+  images?: GeminiImagePayload[];
 }
 
 export interface GeminiBlueprintResponse {
@@ -514,6 +521,18 @@ export async function invokeGeminiGenerateBlueprint(
     });
   }
 
+  const validImages = (request.images ?? [])
+    .filter((img) => img && img.data && img.mimeType?.startsWith('image/'))
+    .slice(0, 3);
+  for (const img of validImages) {
+    parts.push({
+      inlineData: {
+        mimeType: img.mimeType,
+        data: img.data,
+      },
+    });
+  }
+
   const historyText = request.history
     .slice(-8)
     .map((h) => `${h.role === 'user' ? 'Kullanıcı' : 'Asistan'}: ${h.text}`)
@@ -523,6 +542,9 @@ export async function invokeGeminiGenerateBlueprint(
     text: [
       historyText ? `SON KONUŞMA:\n${historyText}\n` : '',
       `MEVCUT BLUEPRINT:\n${request.currentBlueprintJson}\n`,
+      validImages.length > 0
+        ? `EKLENEN REFERANS GÖRSELLER: ${validImages.length} adet ekran görüntüsü/taslak/logo eklendi. Görsel dili, renkleri ve düzeni bunlardan ilham alarak oluştur.`
+        : '',
       request.audioBase64
         ? `SESLİ TALİMAT (transcript alanına yaz ve uygula). Ek not: "${request.prompt || '(yok)'}"`
         : `TALİMAT:\n${request.prompt}`,

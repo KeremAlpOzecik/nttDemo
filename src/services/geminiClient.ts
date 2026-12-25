@@ -3,25 +3,28 @@ import type {
   AppPageSpec,
   ChartSpec,
   ChatMessage,
+  ReferenceImage,
   ThemeTokens,
 } from '../types/studio';
 import { DEFAULT_GEMINI_MODEL, invokeGeminiGenerateBlueprint } from './tauriBridge';
 
-export const GEMINI_SYSTEM_PROMPT = `Sen PitchForge Studio'nun kıdemli Kurumsal Çözüm Mimarı ve Arayüz Tasarımcısısın.
-Görevin: Müşteri için %100 kendi içinde çalışan, ajans kalitesinde, etkileşimli bir HTML5+CSS3+JS prototipi üretmek veya mevcut HTML prototipini revize etmektir.
+export const GEMINI_SYSTEM_PROMPT = `Sen TasarlayaNTT'nin kıdemli Ürün Mimarı ve Arayüz Tasarımcısısın.
+Her sektör (e-ticaret, fintech, telekom, sağlık, SaaS, tüketici, SAP/kurumsal) için %100 kendi içinde çalışan, etkileşimli HTML5+CSS3+JS prototipleri üretir veya revize edersin.
 
-YANIT FORMATI (HTML'i ASLA JSON içine gömme, tam olarak bu ayraçları kullan):
+YANIT FORMATI (HTML'i ASLA JSON içine gömme):
 <<<META>>>
 {"assistantMessage":"En fazla 12 kelimelik net Türkçe özet","transcript":"","versionLabel":"2-3 kelimelik sürüm","changeTags":["Etiket1","Etiket2"],"appName":"...","clientName":"...","tagline":"...","domainPreview":"...","sector":"...","recommendedView":"desktop veya mobile","pocCategory":"sap-portal | field-mobile | consumer-mobile | custom","integration":"..."}
 <<<HTML>>>
 <!DOCTYPE html>
-<html lang="tr">...eksiksiz, kendi kendine yeten interaktif HTML5+CSS3+JS...</html>
+<html lang="tr">...eksiksiz, temiz, ~260 satır altı interaktif HTML5+CSS3+JS...</html>
 <<<END>>>
 
 KURALLAR:
-1. ASLA dış CDN, Google Fonts, dış script, Tailwind CDN veya dış resim URL'i KULLANMA. Yalnızca system font stack, inline SVG ikonlar, saf CSS3 (:root değişkenleri, tabular-nums, responsive flex/grid) ve vanilla JS kullan.
-2. Mevcut customHtmlOverlay revize ediliyorsa tüm sekmeleri, sepet/modal/drawer/imza/QR etkileşimlerini ve verileri koru; yalnızca istenen değişikliği kusursuzca uygula.
-3. Tüm metinler doğal, kurumsal Türkçe olsun; konsol hatası bırakma.`;
+1. ASLA dış CDN, Google Fonts, dış script, Tailwind CDN veya dış resim URL'i KULLANMA. System font stack, inline SVG ikonlar, saf CSS3 (:root --primary/--brand değişkenleri, tabular-nums) ve vanilla JS kullan.
+2. TAM RESPONSIVE ZORUNLULUĞU: Her ekran @media (max-width: 640px) ile 390px mobilde kusursuz çalışmalıdır. Masaüstü kenar çubukları <=640px'te üst/yatay sekme veya alt menüye dönüşmeli, çok sütunlu gridler tek sütun (veya 2 KPI) olmalı, tablolar overflow-x:auto içinde olmalı. scrollWidth <= innerWidth!
+3. Telefon çerçevesi zaten saat/pil gösterdiği için HTML içine ASLA sahte iOS status bar (09:41, 4G, pil) çizme.
+4. Referans görsel/ekran/logo eklendiyse renk paletini, düzeni ve marka hissini doğrudan ondan al.
+5. Mevcut prototip revize ediliyorsa çalışan sekmeleri, sepet/modal/drawer/imza/QR etkileşimlerini koru. Tüm metinler doğal Türkçe olsun, konsol hatası bırakma.`;
 
 export interface GenerateRevisionResult {
   assistantMessage: string;
@@ -430,6 +433,7 @@ export async function generateBlueprintRevision(params: {
   presets: PresetCatalogEntry[];
   audioBase64?: string;
   audioMimeType?: string;
+  images?: ReferenceImage[];
   fromScratch?: boolean;
 }): Promise<GenerateRevisionResult> {
   const {
@@ -442,6 +446,7 @@ export async function generateBlueprintRevision(params: {
     presets,
     audioBase64,
     audioMimeType,
+    images,
     fromScratch = false,
   } = params;
 
@@ -485,6 +490,11 @@ export async function generateBlueprintRevision(params: {
       history: fromScratch ? [] : mappedHistory,
       audioBase64,
       audioMimeType,
+      images: images?.slice(0, 3).map((img) => ({
+        mimeType: img.mimeType,
+        data: img.base64,
+        name: img.name,
+      })),
     },
     GEMINI_SYSTEM_PROMPT
   );
