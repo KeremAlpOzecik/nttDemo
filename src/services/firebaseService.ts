@@ -13,10 +13,39 @@ import type { FirebaseConfig, ProjectSession } from '../types/studio';
 
 const APP_NAME = 'pitchforge-studio-sync';
 const COLLECTION_NAME = 'pitchforge_projects';
+const MAX_FIRESTORE_DOC_BYTES = 820_000;
 
 let currentApp: FirebaseApp | null = null;
 let currentDb: Firestore | null = null;
 let currentConfigKey = '';
+
+export function getEnvFirebaseConfig(): FirebaseConfig | null {
+  const env = ((import.meta as unknown as { env?: Record<string, string | undefined> }).env ?? {});
+  const apiKey = (env.VITE_FIREBASE_API_KEY ?? '').trim();
+  const authDomain = (env.VITE_FIREBASE_AUTH_DOMAIN ?? '').trim();
+  const projectId = (env.VITE_FIREBASE_PROJECT_ID ?? '').trim();
+  const appId = (env.VITE_FIREBASE_APP_ID ?? '').trim();
+  if (!apiKey || !authDomain || !projectId || !appId) return null;
+  const storageBucket = (env.VITE_FIREBASE_STORAGE_BUCKET ?? '').trim() || undefined;
+  const messagingSenderId = (env.VITE_FIREBASE_MESSAGING_SENDER_ID ?? '').trim() || undefined;
+  return { apiKey, authDomain, projectId, storageBucket, messagingSenderId, appId };
+}
+
+function prepareProjectForFirestore(project: ProjectSession): Record<string, unknown> {
+  const base = JSON.parse(JSON.stringify({ ...project, syncedToFirebase: true })) as ProjectSession;
+  if (Array.isArray(base.messages) && base.messages.length > 24) {
+    base.messages = base.messages.slice(-24);
+  }
+  let serialized = JSON.stringify(base);
+  while (serialized.length > MAX_FIRESTORE_DOC_BYTES && base.versions.length > 1) {
+    // Drop oldest non-active version first so active & latest prototypes stay intact
+    const dropIdx = base.versions.findIndex((v) => v.id !== base.activeVersionId);
+    if (dropIdx === -1) break;
+    base.versions.splice(dropIdx, 1);
+    serialized = JSON.stringify(base);
+  }
+  return JSON.parse(serialized) as Record<string, unknown>;
+}
 
 function configKey(cfg: FirebaseConfig): string {
   return `${cfg.projectId}:${cfg.apiKey}:${cfg.appId}`;
@@ -106,7 +135,7 @@ export async function syncProjectToFirebase(
   if (!db) return false;
 
   try {
-    const sanitized = JSON.parse(JSON.stringify({ ...project, syncedToFirebase: true }));
+    const sanitized = prepareProjectForFirestore(project);
     await setDoc(doc(db, COLLECTION_NAME, project.id), sanitized, { merge: true });
     return true;
   } catch (err) {

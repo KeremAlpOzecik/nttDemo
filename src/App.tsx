@@ -40,6 +40,7 @@ import {
 } from './services/tauriBridge';
 import {
   deleteProjectFromFirebase,
+  getEnvFirebaseConfig,
   subscribeProjectsFromFirebase,
   syncProjectToFirebase,
 } from './services/firebaseService';
@@ -202,15 +203,20 @@ export default function App() {
     void invokeSaveStudioData(STORAGE_SETTINGS_KEY, JSON.stringify(settings));
   }, [settings]);
 
+  const effectiveFirebaseConfig = useMemo(
+    () => settings.firebaseConfig ?? getEnvFirebaseConfig(),
+    [settings.firebaseConfig]
+  );
+
   useEffect(() => {
-    if (!settings.firebaseConfig) {
+    if (!effectiveFirebaseConfig) {
       setFirebaseStatus('local');
       return;
     }
 
     setFirebaseStatus('syncing');
     const unsub = subscribeProjectsFromFirebase(
-      settings.firebaseConfig,
+      effectiveFirebaseConfig,
       (remoteProjects) => {
         setFirebaseStatus('connected');
         setProjects((prev) => {
@@ -240,7 +246,7 @@ export default function App() {
       window.clearTimeout(timer);
       unsub?.();
     };
-  }, [settings.firebaseConfig]);
+  }, [effectiveFirebaseConfig]);
 
   const activeProject = useMemo(
     () => projects.find((p) => p.id === activeProjectId) ?? projects[0]!,
@@ -265,9 +271,9 @@ export default function App() {
 
   const persistProjectCloud = useCallback(
     async (project: ProjectSession) => {
-      if (!settings.firebaseConfig) return;
+      if (!effectiveFirebaseConfig) return;
       setFirebaseStatus('syncing');
-      const ok = await syncProjectToFirebase(settings.firebaseConfig, project);
+      const ok = await syncProjectToFirebase(effectiveFirebaseConfig, project);
       setFirebaseStatus(ok ? 'connected' : 'local');
       if (ok && !project.syncedToFirebase) {
         setProjects((prev) =>
@@ -275,7 +281,7 @@ export default function App() {
         );
       }
     },
-    [settings.firebaseConfig]
+    [effectiveFirebaseConfig]
   );
 
   const handleSaveSettings = useCallback(
@@ -356,11 +362,11 @@ export default function App() {
         }
         return filtered;
       });
-      if (settings.firebaseConfig) {
-        void deleteProjectFromFirebase(settings.firebaseConfig, id);
+      if (effectiveFirebaseConfig) {
+        void deleteProjectFromFirebase(effectiveFirebaseConfig, id);
       }
     },
-    [activeProjectId, settings.firebaseConfig]
+    [activeProjectId, effectiveFirebaseConfig]
   );
 
   const handleSelectVersion = useCallback(

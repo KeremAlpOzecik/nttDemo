@@ -87,7 +87,15 @@ export function Sidebar({
               }`}
             >
               <div className="min-w-0">
-                <div className="text-xs font-medium truncate">{proj.clientName}</div>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="text-xs font-medium truncate">{proj.clientName}</span>
+                  {proj.syncedToFirebase && (
+                    <span
+                      title="Ortak Firebase bulutunda kayıtlı"
+                      className="h-1.5 w-1.5 shrink-0 rounded-full bg-sky-400"
+                    />
+                  )}
+                </div>
                 <div className="text-[10.5px] text-zinc-500 truncate tabular-nums">
                   {proj.sector} · v{proj.versions.length}
                 </div>
