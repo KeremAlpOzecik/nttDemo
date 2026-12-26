@@ -514,8 +514,12 @@ export function createBridgeServer({
           });
           res.flushHeaders?.();
           let closed = false;
+          const requestAbort = new AbortController();
           req.on('close', () => {
             closed = true;
+            if (!res.writableEnded && !requestAbort.signal.aborted) {
+              requestAbort.abort(new Error('client_disconnected'));
+            }
           });
           const writeRaw = (chunk) => {
             if (!closed && !res.writableEnded) {
@@ -527,9 +531,13 @@ export function createBridgeServer({
           };
           const keepalive = setInterval(() => writeRaw(': keepalive\n\n'), 8000);
           try {
-            await executeGeminiGenerateStream(body, resolveServerGeminiKey(envFile), sendEvent);
+            await executeGeminiGenerateStream(body, resolveServerGeminiKey(envFile), sendEvent, {
+              signal: requestAbort.signal,
+            });
           } catch (err) {
-            sendEvent('error', { error: err instanceof Error ? err.message : String(err) });
+            if (!closed && !requestAbort.signal.aborted) {
+              sendEvent('error', { error: err instanceof Error ? err.message : String(err) });
+            }
           } finally {
             clearInterval(keepalive);
             if (!res.writableEnded) res.end();

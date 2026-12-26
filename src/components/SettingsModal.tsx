@@ -221,7 +221,7 @@ export function SettingsModal({
                     <select
                       value={geminiModel}
                       onChange={(e) => setGeminiModel(e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg bg-[#09090b] border border-white/[0.1] text-xs font-mono text-zinc-100 focus:outline-none focus:border-white/30"
+                      className="w-full px-3 py-2 rounded-lg bg-[#09090b] border border-white/[0.1] text-xs font-sans text-zinc-100 focus:outline-none focus:border-white/30"
                     >
                       {GEMINI_MODELS.map((m) => (
                         <option key={m.id} value={m.id} className="bg-zinc-900">

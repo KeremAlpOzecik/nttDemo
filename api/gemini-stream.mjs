@@ -36,8 +36,12 @@ export default async function handler(req, res) {
   res.flushHeaders?.();
 
   let closed = false;
+  const requestAbort = new AbortController();
   req.on?.('close', () => {
     closed = true;
+    if (!res.writableEnded && !requestAbort.signal.aborted) {
+      requestAbort.abort(new Error('client_disconnected'));
+    }
   });
 
   const writeRaw = (chunk) => {
@@ -56,9 +60,13 @@ export default async function handler(req, res) {
 
   try {
     const serverKey = getEnvGeminiKey(process.env);
-    await executeGeminiGenerateStream(body, serverKey, sendEvent);
+    await executeGeminiGenerateStream(body, serverKey, sendEvent, {
+      signal: requestAbort.signal,
+    });
   } catch (err) {
-    sendEvent('error', { error: err instanceof Error ? err.message : String(err) });
+    if (!closed && !requestAbort.signal.aborted) {
+      sendEvent('error', { error: err instanceof Error ? err.message : String(err) });
+    }
   } finally {
     clearInterval(keepaliveTimer);
     if (!res.writableEnded) {

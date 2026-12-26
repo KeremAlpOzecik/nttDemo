@@ -441,7 +441,7 @@ export function HeaderBar({
                   <select
                     value={modelDraft}
                     onChange={(e) => setModelDraft(e.target.value)}
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-[#09090b] border border-white/[0.1] text-xs font-mono text-zinc-200 focus:outline-none focus:border-white/30"
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-[#09090b] border border-white/[0.1] text-xs font-sans text-zinc-200 focus:outline-none focus:border-white/30"
                   >
                     {MODELS.map((m) => (
                       <option key={m.id} value={m.id} className="bg-zinc-900">

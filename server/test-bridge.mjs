@@ -8,7 +8,11 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   computeAttemptTimeoutMs,
+  computeIdleStallTimeoutMs,
   extractCandidateText,
+  formatCurrentDateNoteTr,
+  formatFinishReasonError,
+  getMaxOutputTokensForThinking,
   normalizeReferenceImages,
   normalizeThinkingLevel,
   parseExportFilesEnvelope,
@@ -558,6 +562,20 @@ try {
   assert.equal(normalizeThinkingLevel('LOW'), 'LOW');
   assert.equal(normalizeThinkingLevel('invalid'), 'MEDIUM');
   assert.equal(normalizeThinkingLevel(undefined), 'MEDIUM');
+  assert.equal(getMaxOutputTokensForThinking('HIGH'), 32768);
+  assert.equal(getMaxOutputTokensForThinking('MEDIUM'), 16384);
+  assert.equal(getMaxOutputTokensForThinking('LOW'), 16384);
+  assert.ok(formatFinishReasonError('MAX_TOKENS', 'gemini-4-helium').includes('token sınırına'));
+  assert.ok(formatFinishReasonError('SAFETY', 'gemini-4-helium').includes('güvenlik'));
+  assert.equal(formatFinishReasonError('STOP', 'gemini-4-helium'), null);
+  assert.equal(computeIdleStallTimeoutMs(false, 250_000, true, 'MEDIUM'), 55_000);
+  assert.equal(computeIdleStallTimeoutMs(false, 250_000, true, 'HIGH'), 110_000);
+  assert.equal(computeIdleStallTimeoutMs(true, 200_000, true, 'HIGH'), 45_000);
+  assert.equal(computeIdleStallTimeoutMs(true, 18_000, true, 'MEDIUM'), 18_000);
+  assert.equal(computeIdleStallTimeoutMs(true, 2_000, false, 'LOW'), 5_000);
+  const dateNote = formatCurrentDateNoteTr(new Date('2026-12-26T12:00:00Z'));
+  assert.ok(dateNote.includes('2026'));
+  assert.ok(dateNote.includes('Q4 2026'));
 
   const streamMod = await import('../api/gemini-stream.mjs');
   assert.equal(typeof streamMod.default, 'function');

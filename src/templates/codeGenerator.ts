@@ -52,7 +52,8 @@ function isExportStackOptions(
 
 function generateReactFrontend(
   blueprint: AppBlueprint,
-  firebaseConfig?: FirebaseConfig | null
+  firebaseConfig?: FirebaseConfig | null,
+  hasBackend = false
 ): Record<string, string> {
   const pkgName = toPackageSlug(blueprint.appName);
   const safeTitle = escapeHtml(`${blueprint.appName} — ${blueprint.sector}`);
@@ -117,18 +118,34 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss()],${
+    hasBackend
+      ? `
+  server: {
+    proxy: {
+      '/api': {
+        target: 'http://localhost:8080',
+        changeOrigin: true,
+      },
+    },
+  },`
+      : ''
+  }
   build: {
     rollupOptions: {
       output: {
         manualChunks(id) {
           if (!id.includes('node_modules')) return undefined;
-          if (id.includes('recharts') || id.includes('d3-')) return 'recharts';
-          if (id.includes('framer-motion')) return 'framer-motion';
           if (id.includes('firebase') || id.includes('@firebase')) return 'firebase';
-          if (id.includes('lucide-react')) return 'lucide-react';
           if (id.includes('react-dom') || id.includes('/react/') || id.includes('\\\\react\\\\')) {
             return 'react-vendor';
+          }
+          ${
+            blueprint.renderMode === 'sandbox'
+              ? ''
+              : `if (id.includes('recharts') || id.includes('d3-')) return 'recharts';
+          if (id.includes('framer-motion')) return 'framer-motion';
+          if (id.includes('lucide-react')) return 'lucide-react';`
           }
           return undefined;
         },
@@ -201,7 +218,7 @@ export default defineConfig({
   );
 
   const envExample = `VITE_API_MODE=mock
-VITE_API_BASE_URL=
+VITE_API_BASE_URL=${hasBackend ? '/api' : ''}
 VITE_SAP_ODATA_URL=
 VITE_FIREBASE_API_KEY=${firebaseConfig?.apiKey ? 'your_api_key_here' : ''}
 VITE_FIREBASE_AUTH_DOMAIN=${firebaseConfig?.authDomain || ''}
@@ -538,7 +555,7 @@ createRoot(document.getElementById('root')!).render(
 );
 `;
 
-  const appTsx = `import React, { useEffect, useMemo, useRef, useState } from 'react';
+  const appTsx = `import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Activity,
@@ -596,6 +613,7 @@ import {
 } from './blueprint';
 import { hasFirebaseConfig } from './firebase';
 import { fetchInitialData } from './services/dataService';
+import { injectAppData } from './utils/injectAppData';
 
 const PAGE_ICONS: Record<AppPageSpec['icon'], React.FC<{ className?: string }>> = {
   dashboard: LayoutDashboard,
@@ -1229,41 +1247,59 @@ function BlueprintDashboard() {
 }
 
 function SandboxHost() {
-  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const [srcDoc, setSrcDoc] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
-    const hydrate = async () => {
-      const response = await fetchInitialData();
-      if (!active || !iframeRef.current?.contentWindow) return;
-      iframeRef.current.contentWindow.postMessage(
-        { type: 'tasarlayantt-hydrate-data', payload: response.data },
-        '*'
-      );
-    };
-    void hydrate();
+    fetchInitialData()
+      .then((response) => {
+        if (!active) return;
+        const baseHtml = APP_BLUEPRINT.customHtmlOverlay || '';
+        setSrcDoc(injectAppData(baseHtml, response.data.rawAppData));
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        setErrorMsg(err instanceof Error ? err.message : 'Veri yüklenemedi');
+      });
     return () => {
       active = false;
     };
   }, []);
 
-  const handleLoad = () => {
-    void fetchInitialData().then((response) => {
-      iframeRef.current?.contentWindow?.postMessage(
-        { type: 'tasarlayantt-hydrate-data', payload: response.data },
-        '*'
-      );
-    });
-  };
+  if (errorMsg) {
+    return (
+      <div
+        className="flex h-screen w-screen items-center justify-center p-6 text-sm"
+        style={{ backgroundColor: APP_BLUEPRINT.theme.background, color: APP_BLUEPRINT.theme.text }}
+      >
+        <div className="max-w-md rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-rose-200">
+          {errorMsg}
+        </div>
+      </div>
+    );
+  }
+
+  if (!srcDoc) {
+    return (
+      <div
+        className="flex h-screen w-screen items-center justify-center"
+        style={{ backgroundColor: APP_BLUEPRINT.theme.background, color: APP_BLUEPRINT.theme.text }}
+      >
+        <div className="flex items-center gap-2.5 text-xs opacity-70">
+          <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-current" />
+          <span>Yükleniyor…</span>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="h-screen w-screen overflow-hidden" style={{ backgroundColor: APP_BLUEPRINT.theme.background }}>
       <iframe
-        ref={iframeRef}
         title={APP_BLUEPRINT.appName}
         sandbox="allow-scripts"
-        srcDoc={APP_BLUEPRINT.customHtmlOverlay}
-        onLoad={handleLoad}
+        srcDoc={srcDoc}
         className="block h-full w-full border-0"
       />
     </div>
@@ -1345,7 +1381,7 @@ ${blueprint.featuresSummary.map((item) => `- ${item}`).join('\n')}
     'src/vite-env.d.ts': viteEnvDts,
     'src/firebase.ts': firebaseTs,
     'src/services/sapODataAdapter.ts': sapODataAdapterTs,
-    ...generateSharedWebDataLayer(blueprint, 'vite'),
+    ...generateSharedWebDataLayer(blueprint, 'vite', hasBackend),
     'src/blueprint.ts': blueprintTs,
     'src/main.tsx': mainTsx,
     'src/App.tsx': appTsx,
@@ -1353,7 +1389,7 @@ ${blueprint.featuresSummary.map((item) => `- ${item}`).join('\n')}
   };
 }
 
-function generateAngularFrontend(blueprint: AppBlueprint): Record<string, string> {
+function generateAngularFrontend(blueprint: AppBlueprint, hasBackend = false): Record<string, string> {
   const pkgName = toPackageSlug(blueprint.appName);
   const safeTitle = escapeHtml(`${blueprint.appName} — ${blueprint.sector}`);
   const prototypeHtml =
@@ -1417,10 +1453,27 @@ function generateAngularFrontend(blueprint: AppBlueprint): Record<string, string
                 styles: [],
                 scripts: [],
               },
+              configurations: {
+                development: {
+                  fileReplacements: [
+                    {
+                      replace: 'src/environments/environment.ts',
+                      with: 'src/environments/environment.development.ts',
+                    },
+                  ],
+                },
+              },
             },
             serve: {
               builder: '@angular-devkit/build-angular:dev-server',
-              options: { buildTarget: `${pkgName}:build` },
+              options: {
+                buildTarget: `${pkgName}:build`,
+                ...(hasBackend ? { proxyConfig: 'proxy.conf.json' } : {}),
+              },
+              configurations: {
+                development: { buildTarget: `${pkgName}:build:development` },
+              },
+              defaultConfiguration: 'development',
             },
           },
         },
@@ -1473,10 +1526,11 @@ bootstrapApplication(AppComponent, {
 }).catch((err) => console.error(err));
 `;
 
-  const appComponentTs = `import { Component, ElementRef, ViewChild, inject } from '@angular/core';
+  const appComponentTs = `import { Component, OnInit, inject, signal } from '@angular/core';
 import { DomSanitizer, type SafeHtml } from '@angular/platform-browser';
 import { SapODataService } from './services/sap-odata.service';
-import { fetchInitialData } from '../services/dataService';
+import { DataService } from './core/data.service';
+import { injectAppData } from './core/inject-app-data';
 
 const PROTOTYPE_HTML = ${JSON.stringify(prototypeHtml)};
 
@@ -1484,34 +1538,38 @@ const PROTOTYPE_HTML = ${JSON.stringify(prototypeHtml)};
   selector: 'app-root',
   standalone: true,
   template: \`
-    <div style="height: 100vh; width: 100vw; overflow: hidden; background: ${blueprint.theme.background};">
-      <iframe
-        #previewFrame
-        title=${JSON.stringify(blueprint.appName)}
-        sandbox="allow-scripts"
-        [srcdoc]="safeSrcDoc"
-        (load)="hydrateFrame()"
-        style="display: block; width: 100%; height: 100%; border: 0;"
-      ></iframe>
+    <div style="height: 100vh; width: 100vw; overflow: hidden; background: ${blueprint.theme.background}; color: ${blueprint.theme.text};">
+      @if (safeSrcDoc()) {
+        <iframe
+          title=${JSON.stringify(blueprint.appName)}
+          sandbox="allow-scripts"
+          [srcdoc]="safeSrcDoc()"
+          style="display: block; width: 100%; height: 100%; border: 0;"
+        ></iframe>
+      } @else {
+        <div style="height:100%;display:flex;align-items:center;justify-content:center;font-family:system-ui,sans-serif;font-size:13px;opacity:0.7;">
+          Yükleniyor…
+        </div>
+      }
     </div>
   \`,
 })
-export class AppComponent {
-  @ViewChild('previewFrame') private previewFrame?: ElementRef<HTMLIFrameElement>;
+export class AppComponent implements OnInit {
   private readonly sanitizer = inject(DomSanitizer);
   private readonly sapService = inject(SapODataService);
-  readonly safeSrcDoc: SafeHtml = this.sanitizer.bypassSecurityTrustHtml(PROTOTYPE_HTML);
+  private readonly dataService = inject(DataService);
+  readonly safeSrcDoc = signal<SafeHtml | null>(null);
 
-  constructor() {
+  ngOnInit(): void {
     this.sapService.checkHealth().subscribe();
-  }
-
-  hydrateFrame(): void {
-    void fetchInitialData().then((res) => {
-      this.previewFrame?.nativeElement.contentWindow?.postMessage(
-        { type: 'tasarlayantt-hydrate-data', payload: res.data },
-        '*'
-      );
+    this.dataService.fetchInitialData().subscribe({
+      next: (res) => {
+        const hydrated = injectAppData(PROTOTYPE_HTML, res.data.rawAppData);
+        this.safeSrcDoc.set(this.sanitizer.bypassSecurityTrustHtml(hydrated));
+      },
+      error: () => {
+        this.safeSrcDoc.set(this.sanitizer.bypassSecurityTrustHtml(PROTOTYPE_HTML));
+      },
     });
   }
 }
@@ -1572,6 +1630,142 @@ export class SapODataService {
 }
 `;
 
+  const angularEnvFiles: Record<string, string> = {
+    'src/environments/environment.ts': `export const environment = {
+  production: true,
+  apiMode: 'live' as 'mock' | 'live',
+  apiBaseUrl: '${hasBackend ? '/api' : ''}',
+  sapODataUrl: '',
+};
+`,
+    'src/environments/environment.development.ts': `export const environment = {
+  production: false,
+  apiMode: 'mock' as 'mock' | 'live',
+  apiBaseUrl: '${hasBackend ? '/api' : ''}',
+  sapODataUrl: '',
+};
+`,
+    'src/app/core/data.service.ts': `import { Injectable, inject } from '@angular/core';
+import { HttpClient, HttpHeaders } from '@angular/common/http';
+import { Observable, of } from 'rxjs';
+import { map } from 'rxjs/operators';
+import { environment } from '../../environments/environment';
+import type { EntityRecord, HydrationPayload, ServiceResponse } from '../../types/models';
+import { MOCK_HYDRATION_PAYLOAD, MOCK_RECORDS } from '../../data/mockData';
+
+@Injectable({ providedIn: 'root' })
+export class DataService {
+  private readonly http = inject(HttpClient);
+  private readonly apiBase = environment.apiBaseUrl.trim().replace(/\\/+$/, '');
+  private readonly isLive: boolean;
+
+  constructor() {
+    if (environment.apiMode === 'live' && !this.apiBase) {
+      console.warn('[TasarlayaNTT] environment.apiMode="live" ancak apiBaseUrl boş; mock veriye düşülüyor.');
+    }
+    this.isLive = environment.apiMode === 'live' && Boolean(this.apiBase);
+  }
+
+  private authHeaders(): HttpHeaders {
+    // Replace with real OAuth2 / Bearer token provider when going live.
+    return new HttpHeaders({ 'Content-Type': 'application/json', Accept: 'application/json' });
+  }
+
+  fetchInitialData(): Observable<ServiceResponse<HydrationPayload>> {
+    if (!this.isLive) {
+      return of({ data: MOCK_HYDRATION_PAYLOAD, source: 'mock', latencyMs: 0 });
+    }
+    return this.http
+      .get<HydrationPayload>(\`\${this.apiBase}/bootstrap\`, { headers: this.authHeaders() })
+      .pipe(
+        map((data) => {
+          const incomingRaw = (data.rawAppData || {}) as unknown as Record<string, unknown>;
+          const missing = Object.keys(MOCK_HYDRATION_PAYLOAD.rawAppData).filter((k) => !(k in incomingRaw));
+          if (missing.length > 0) {
+            console.warn(\`[TasarlayaNTT] /bootstrap rawAppData eksik alanlar (\${missing.join(', ')}); mock alanlarla birleştiriliyor.\`);
+          }
+          return {
+            data: {
+              ...data,
+              rawAppData: { ...MOCK_HYDRATION_PAYLOAD.rawAppData, ...incomingRaw } as HydrationPayload['rawAppData'],
+            },
+            source: 'live' as const,
+            latencyMs: 0,
+          };
+        })
+      );
+  }
+
+  listRecords(): Observable<ServiceResponse<EntityRecord[]>> {
+    if (!this.isLive) {
+      return of({ data: MOCK_RECORDS, source: 'mock', latencyMs: 0 });
+    }
+    return this.http
+      .get<EntityRecord[]>(\`\${this.apiBase}/records\`, { headers: this.authHeaders() })
+      .pipe(map((data) => ({ data, source: 'live' as const, latencyMs: 0 })));
+  }
+
+  createRecord(input: Omit<EntityRecord, 'id'>): Observable<ServiceResponse<EntityRecord>> {
+    if (!this.isLive) {
+      return of({
+        data: { ...input, id: \`MOCK-\${Math.floor(1000 + Math.random() * 9000)}\` },
+        source: 'mock',
+        latencyMs: 0,
+      });
+    }
+    return this.http
+      .post<EntityRecord>(\`\${this.apiBase}/records\`, input, { headers: this.authHeaders() })
+      .pipe(map((data) => ({ data, source: 'live' as const, latencyMs: 0 })));
+  }
+
+  updateRecord(id: string, patch: Partial<EntityRecord>): Observable<ServiceResponse<EntityRecord>> {
+    if (!this.isLive) {
+      const existing = MOCK_RECORDS.find((r) => r.id === id) || {
+        id,
+        title: patch.title || id,
+        status: patch.status || 'Updated',
+        payload: patch.payload || {},
+      };
+      return of({ data: { ...existing, ...patch, id }, source: 'mock', latencyMs: 0 });
+    }
+    return this.http
+      .patch<EntityRecord>(\`\${this.apiBase}/records/\${encodeURIComponent(id)}\`, patch, {
+        headers: this.authHeaders(),
+      })
+      .pipe(map((data) => ({ data, source: 'live' as const, latencyMs: 0 })));
+  }
+
+  syncExternalSystem(): Observable<ServiceResponse<{ ok: boolean; syncedAt: string }>> {
+    if (!this.isLive) {
+      return of({ data: { ok: true, syncedAt: new Date().toISOString() }, source: 'mock', latencyMs: 0 });
+    }
+    return this.http
+      .post<{ ok: boolean; syncedAt: string }>(\`\${this.apiBase}/sync\`, {}, { headers: this.authHeaders() })
+      .pipe(map((data) => ({ data, source: 'live' as const, latencyMs: 0 })));
+  }
+}
+`,
+    'src/app/core/inject-app-data.ts': buildInjectAppDataTs(),
+  };
+
+  if (hasBackend) {
+    angularEnvFiles['proxy.conf.json'] = JSON.stringify(
+      {
+        '/api': {
+          target: 'http://localhost:8080',
+          secure: false,
+          changeOrigin: true,
+        },
+      },
+      null,
+      2
+    );
+  }
+
+  const sharedData = generateSharedWebDataLayer(blueprint, 'angular', hasBackend);
+  delete sharedData['src/services/dataService.ts'];
+  delete sharedData['src/utils/injectAppData.ts'];
+
   return {
     'package.json': packageJson,
     'angular.json': angularJson,
@@ -1580,11 +1774,12 @@ export class SapODataService {
     'src/main.ts': mainTs,
     'src/app/app.component.ts': appComponentTs,
     'src/app/services/sap-odata.service.ts': sapServiceTs,
-    ...generateSharedWebDataLayer(blueprint, 'angular'),
+    ...angularEnvFiles,
+    ...sharedData,
   };
 }
 
-function generateVueFrontend(blueprint: AppBlueprint): Record<string, string> {
+function generateVueFrontend(blueprint: AppBlueprint, hasBackend = false): Record<string, string> {
   const pkgName = toPackageSlug(blueprint.appName);
   const safeTitle = escapeHtml(`${blueprint.appName} — ${blueprint.sector}`);
   const prototypeHtml =
@@ -1619,7 +1814,19 @@ function generateVueFrontend(blueprint: AppBlueprint): Record<string, string> {
 import vue from '@vitejs/plugin-vue';
 
 export default defineConfig({
-  plugins: [vue()],
+  plugins: [vue()],${
+    hasBackend
+      ? `
+  server: {
+    proxy: {
+      '/api': {
+        target: 'http://localhost:8080',
+        changeOrigin: true,
+      },
+    },
+  },`
+      : ''
+  }
 });
 `;
 
@@ -1648,39 +1855,47 @@ createApp(App).mount('#app');
 import { onMounted, ref } from 'vue';
 import { checkSapHealth } from './services/sapODataService';
 import { fetchInitialData } from './services/dataService';
+import { injectAppData } from './utils/injectAppData';
 
 const appTitle = ${JSON.stringify(blueprint.appName)};
-const prototypeHtml = ref(${JSON.stringify(prototypeHtml)});
-const frameRef = ref<HTMLIFrameElement | null>(null);
+const prototypeHtml = ${JSON.stringify(prototypeHtml)};
+const hydratedSrcDoc = ref<string | null>(null);
 
-async function hydrateFrame() {
-  const response = await fetchInitialData();
-  frameRef.value?.contentWindow?.postMessage(
-    { type: 'tasarlayantt-hydrate-data', payload: response.data },
-    '*'
-  );
-}
-
-onMounted(() => {
+onMounted(async () => {
   void checkSapHealth();
-  void hydrateFrame();
+  try {
+    const response = await fetchInitialData();
+    hydratedSrcDoc.value = injectAppData(prototypeHtml, response.data.rawAppData);
+  } catch {
+    hydratedSrcDoc.value = prototypeHtml;
+  }
 });
 </script>
 
 <template>
   <div class="frame-root" :style="{ backgroundColor: ${JSON.stringify(blueprint.theme.background)} }">
     <iframe
-      ref="frameRef"
+      v-if="hydratedSrcDoc"
       :title="appTitle"
       sandbox="allow-scripts"
-      :srcdoc="prototypeHtml"
+      :srcdoc="hydratedSrcDoc"
       class="frame-view"
-      @load="hydrateFrame"
     />
+    <div v-else class="loading">Yükleniyor…</div>
   </div>
 </template>
 
 <style scoped>
+.loading {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: system-ui, sans-serif;
+  font-size: 13px;
+  opacity: 0.7;
+}
 .frame-root {
   width: 100vw;
   height: 100vh;
@@ -1737,11 +1952,11 @@ export async function createSapOrder(payload: SapOrderPayload): Promise<SapOrder
     'src/main.ts': mainTs,
     'src/App.vue': appVue,
     'src/services/sapODataService.ts': sapODataServiceTs,
-    ...generateSharedWebDataLayer(blueprint, 'vite'),
+    ...generateSharedWebDataLayer(blueprint, 'vite', hasBackend),
   };
 }
 
-function generateNextJsFrontend(blueprint: AppBlueprint): Record<string, string> {
+function generateNextJsFrontend(blueprint: AppBlueprint, hasBackend = false): Record<string, string> {
   const pkgName = toPackageSlug(blueprint.appName);
   const prototypeHtml =
     blueprint.customHtmlOverlay ||
@@ -1775,7 +1990,19 @@ function generateNextJsFrontend(blueprint: AppBlueprint): Record<string, string>
 
   const nextConfigMjs = `/** @type {import('next').NextConfig} */
 const nextConfig = {
-  reactStrictMode: true,
+  reactStrictMode: true,${
+    hasBackend
+      ? `
+  async rewrites() {
+    return [
+      {
+        source: '/api/:path*',
+        destination: 'http://localhost:8080/api/:path*',
+      },
+    ];
+  },`
+      : ''
+  }
 };
 
 export default nextConfig;
@@ -1825,36 +2052,43 @@ export default function RootLayout({ children }: { children: ReactNode }) {
 
   const pageTsx = `'use client';
 
-import { useCallback, useEffect, useRef } from 'react';
+import { useEffect, useState } from 'react';
 import { fetchInitialData } from '../services/dataService';
+import { injectAppData } from '../utils/injectAppData';
 
 const PROTOTYPE_HTML = ${JSON.stringify(prototypeHtml)};
 
 export default function Page() {
-  const frameRef = useRef<HTMLIFrameElement | null>(null);
-
-  const hydrate = useCallback(async () => {
-    const response = await fetchInitialData();
-    frameRef.current?.contentWindow?.postMessage(
-      { type: 'tasarlayantt-hydrate-data', payload: response.data },
-      '*'
-    );
-  }, []);
+  const [srcDoc, setSrcDoc] = useState<string | null>(null);
 
   useEffect(() => {
-    void hydrate();
-  }, [hydrate]);
+    let active = true;
+    fetchInitialData()
+      .then((res) => {
+        if (active) setSrcDoc(injectAppData(PROTOTYPE_HTML, res.data.rawAppData));
+      })
+      .catch(() => {
+        if (active) setSrcDoc(PROTOTYPE_HTML);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   return (
     <main style={{ width: '100vw', height: '100vh', overflow: 'hidden', background: ${JSON.stringify(blueprint.theme.background)} }}>
-      <iframe
-        ref={frameRef}
-        title=${JSON.stringify(blueprint.appName)}
-        sandbox="allow-scripts"
-        srcDoc={PROTOTYPE_HTML}
-        onLoad={() => void hydrate()}
-        style={{ display: 'block', width: '100%', height: '100%', border: 0 }}
-      />
+      {srcDoc ? (
+        <iframe
+          title=${JSON.stringify(blueprint.appName)}
+          sandbox="allow-scripts"
+          srcDoc={srcDoc}
+          style={{ display: 'block', width: '100%', height: '100%', border: 0 }}
+        />
+      ) : (
+        <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'system-ui, sans-serif', fontSize: 13, opacity: 0.7 }}>
+          Yükleniyor…
+        </div>
+      )}
     </main>
   );
 }
@@ -1897,7 +2131,7 @@ export async function createSapSalesOrder(payload: SapOrderPayload) {
     'src/app/layout.tsx': layoutTsx,
     'src/app/page.tsx': pageTsx,
     'src/lib/sapODataAdapter.ts': sapAdapterTs,
-    ...generateSharedWebDataLayer(blueprint, 'nextjs'),
+    ...generateSharedWebDataLayer(blueprint, 'nextjs', hasBackend),
   };
 }
 
@@ -2046,6 +2280,21 @@ function generateBackendFiles(backend: BackendStack, blueprint: AppBlueprint): R
   const appSlug = toPackageSlug(blueprint.appName);
 
   if (backend === 'java-spring') {
+    const embeddedData = extractEmbeddedAppData(blueprint);
+    const seededRecords = buildSeededRecords(blueprint, embeddedData);
+    const recordsSeedJava = seededRecords
+      .slice(0, 8)
+      .map((r) => {
+        const payloadEntries = Object.entries(r.payload || {})
+          .filter(([, v]) => v !== null && v !== undefined)
+          .slice(0, 6)
+          .map(([k, v]) => `${JSON.stringify(k)}, ${JSON.stringify(typeof v === 'object' ? JSON.stringify(v) : String(v))}`)
+          .join(', ');
+        const payloadJava = payloadEntries ? `Map.of(${payloadEntries})` : 'Map.of()';
+        return `        new EntityRecordDto(${JSON.stringify(r.id)}, ${JSON.stringify(r.title)}, ${JSON.stringify(r.status)}, ${r.amount ? JSON.stringify(r.amount) : 'null'}, ${payloadJava})`;
+      })
+      .join(',\n');
+
     return {
       'backend/pom.xml': `<?xml version="1.0" encoding="UTF-8"?>
 <project xmlns="http://maven.apache.org/POM/4.0.0"
@@ -2095,6 +2344,219 @@ public class Application {
     }
 }
 `,
+      'backend/src/main/java/com/ntt/app/config/CorsConfig.java': `package com.ntt.app.config;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.web.servlet.config.annotation.CorsRegistry;
+import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+
+@Configuration
+public class CorsConfig implements WebMvcConfigurer {
+    @Value("\${app.cors.allowed-origins:http://localhost:5173,http://localhost:4200,http://localhost:3000}")
+    private String[] allowedOrigins;
+
+    @Override
+    public void addCorsMappings(CorsRegistry registry) {
+        registry.addMapping("/api/**")
+                .allowedOrigins(allowedOrigins)
+                .allowedMethods("GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS")
+                .allowedHeaders("*");
+    }
+}
+`,
+      'backend/src/main/java/com/ntt/app/dto/AppSummaryDto.java': `package com.ntt.app.dto;
+
+public record AppSummaryDto(
+        String appName,
+        String clientName,
+        String sector,
+        String integration,
+        String lastSyncedAt
+) {}
+`,
+      'backend/src/main/java/com/ntt/app/dto/EntityRecordDto.java': `package com.ntt.app.dto;
+
+import java.util.Map;
+
+public record EntityRecordDto(
+        String id,
+        String title,
+        String status,
+        String amount,
+        Map<String, Object> payload
+) {}
+`,
+      'backend/src/main/java/com/ntt/app/dto/HydrationPayloadDto.java': `package com.ntt.app.dto;
+
+import java.util.List;
+import java.util.Map;
+
+public record HydrationPayloadDto(
+        AppSummaryDto summary,
+        List<EntityRecordDto> records,
+        Map<String, Object> rawAppData
+) {}
+`,
+      'backend/src/main/java/com/ntt/app/dto/ServiceResponse.java': `package com.ntt.app.dto;
+
+public record ServiceResponse<T>(
+        T data,
+        String source,
+        long latencyMs
+) {}
+`,
+      'backend/src/main/java/com/ntt/app/repository/MockDataRepository.java': `package com.ntt.app.repository;
+
+import com.ntt.app.dto.AppSummaryDto;
+import com.ntt.app.dto.EntityRecordDto;
+import org.springframework.stereotype.Repository;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+
+@Repository
+public class MockDataRepository {
+    private final List<EntityRecordDto> records = new ArrayList<>(List.of(
+${recordsSeedJava}
+    ));
+
+    public AppSummaryDto getSummary() {
+        return new AppSummaryDto(
+                ${JSON.stringify(blueprint.appName)},
+                ${JSON.stringify(blueprint.clientName)},
+                ${JSON.stringify(blueprint.sector)},
+                ${JSON.stringify(blueprint.integration || 'SAP S/4HANA')},
+                Instant.now().toString()
+        );
+    }
+
+    public List<EntityRecordDto> findAll() {
+        return List.copyOf(records);
+    }
+
+    public EntityRecordDto create(EntityRecordDto input) {
+        String id = (input.id() == null || input.id().isBlank())
+                ? "REC-" + UUID.randomUUID().toString().substring(0, 6).toUpperCase()
+                : input.id();
+        EntityRecordDto saved = new EntityRecordDto(
+                id,
+                input.title(),
+                input.status() == null ? "Aktif" : input.status(),
+                input.amount(),
+                input.payload() == null ? Map.of() : input.payload()
+        );
+        records.add(0, saved);
+        return saved;
+    }
+
+    public Optional<EntityRecordDto> update(String id, EntityRecordDto patch) {
+        for (int i = 0; i < records.size(); i++) {
+            EntityRecordDto existing = records.get(i);
+            if (existing.id().equals(id)) {
+                EntityRecordDto updated = new EntityRecordDto(
+                        id,
+                        patch.title() != null ? patch.title() : existing.title(),
+                        patch.status() != null ? patch.status() : existing.status(),
+                        patch.amount() != null ? patch.amount() : existing.amount(),
+                        patch.payload() != null ? patch.payload() : existing.payload()
+                );
+                records.set(i, updated);
+                return Optional.of(updated);
+            }
+        }
+        return Optional.empty();
+    }
+}
+`,
+      'backend/src/main/resources/mock/app-data.json': JSON.stringify(embeddedData, null, 2),
+      'backend/src/main/java/com/ntt/app/controller/BootstrapController.java': `package com.ntt.app.controller;
+
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.ntt.app.dto.HydrationPayloadDto;
+import com.ntt.app.repository.MockDataRepository;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.time.Instant;
+import java.util.Map;
+
+@RestController
+@RequestMapping("/api")
+public class BootstrapController {
+    private final MockDataRepository repository;
+    private final Map<String, Object> appData;
+
+    public BootstrapController(MockDataRepository repository, ObjectMapper objectMapper) throws IOException {
+        this.repository = repository;
+        try (InputStream is = new ClassPathResource("mock/app-data.json").getInputStream()) {
+            this.appData = objectMapper.readValue(is, new TypeReference<Map<String, Object>>() {});
+        }
+    }
+
+    @GetMapping("/bootstrap")
+    public HydrationPayloadDto bootstrap() {
+        return new HydrationPayloadDto(
+                repository.getSummary(),
+                repository.findAll(),
+                appData
+        );
+    }
+
+    @PostMapping("/sync")
+    public Map<String, Object> sync() {
+        return Map.of("ok", true, "syncedAt", Instant.now().toString());
+    }
+}
+`,
+      'backend/src/main/java/com/ntt/app/controller/RecordController.java': `package com.ntt.app.controller;
+
+import com.ntt.app.dto.EntityRecordDto;
+import com.ntt.app.repository.MockDataRepository;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+
+@RestController
+@RequestMapping("/api/records")
+public class RecordController {
+    private final MockDataRepository repository;
+
+    public RecordController(MockDataRepository repository) {
+        this.repository = repository;
+    }
+
+    @GetMapping
+    public List<EntityRecordDto> list() {
+        return repository.findAll();
+    }
+
+    @PostMapping
+    public EntityRecordDto create(@RequestBody EntityRecordDto input) {
+        return repository.create(input);
+    }
+
+    @PatchMapping("/{id}")
+    public ResponseEntity<EntityRecordDto> update(
+            @PathVariable String id,
+            @RequestBody EntityRecordDto patch) {
+        return repository.update(id, patch)
+                .map(ResponseEntity::ok)
+                .orElseGet(() -> ResponseEntity.notFound().build());
+    }
+}
+`,
       'backend/src/main/java/com/ntt/app/controller/SapPortalController.java': `package com.ntt.app.controller;
 
 import com.ntt.app.service.SapODataService;
@@ -2104,7 +2566,6 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api/sap")
-@CrossOrigin(origins = "*")
 public class SapPortalController {
     private final SapODataService sapService;
 
@@ -2179,6 +2640,10 @@ spring:
   application:
     name: ${appSlug}-api
 
+app:
+  cors:
+    allowed-origins: \${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:4200,http://localhost:3000}
+
 sap:
   odata:
     base-url: \${SAP_ODATA_URL:}
@@ -2199,6 +2664,15 @@ ENTRYPOINT ["java", "-jar", "app.jar"]
   }
 
   if (backend === 'dotnet') {
+    const seededRecords = buildSeededRecords(blueprint, extractEmbeddedAppData(blueprint));
+    const seedCs = seededRecords
+      .slice(0, 8)
+      .map(
+        (r) =>
+          `        new(${JSON.stringify(r.id)}, ${JSON.stringify(r.title)}, ${JSON.stringify(r.status)}, ${r.amount ? JSON.stringify(r.amount) : 'null'}, new())`
+      )
+      .join(',\n');
+
     return {
       'backend/NttApp.Api.csproj': `<Project Sdk="Microsoft.NET.Sdk.Web">
   <PropertyGroup>
@@ -2206,20 +2680,121 @@ ENTRYPOINT ["java", "-jar", "app.jar"]
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
+  <ItemGroup>
+    <None Update="Mock\\app-data.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
 </Project>
 `,
       'backend/Program.cs': `using NttApp.Api.Services;
 
 var builder = WebApplication.CreateBuilder(args);
+var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
+    ?? ["http://localhost:5173", "http://localhost:4200", "http://localhost:3000"];
+
 builder.Services.AddControllers();
+builder.Services.AddSingleton<MockDataRepository>();
 builder.Services.AddHttpClient<SapODataService>();
 builder.Services.AddCors(opt => opt.AddDefaultPolicy(p =>
-    p.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod()));
+    p.WithOrigins(allowedOrigins).AllowAnyHeader().AllowAnyMethod()));
 
 var app = builder.Build();
 app.UseCors();
 app.MapControllers();
 app.Run();
+`,
+      'backend/Models/Dtos.cs': `namespace NttApp.Api.Models;
+
+public record AppSummaryDto(string AppName, string ClientName, string Sector, string Integration, string LastSyncedAt);
+public record EntityRecordDto(string Id, string Title, string Status, string? Amount, Dictionary<string, object> Payload);
+public record HydrationPayloadDto(AppSummaryDto Summary, List<EntityRecordDto> Records, Dictionary<string, object> RawAppData);
+`,
+      'backend/Services/MockDataRepository.cs': `using NttApp.Api.Models;
+
+namespace NttApp.Api.Services;
+
+public class MockDataRepository
+{
+    private readonly List<EntityRecordDto> _records =
+    [
+${seedCs}
+    ];
+
+    public AppSummaryDto GetSummary() => new(
+        ${JSON.stringify(blueprint.appName)},
+        ${JSON.stringify(blueprint.clientName)},
+        ${JSON.stringify(blueprint.sector)},
+        ${JSON.stringify(blueprint.integration || 'SAP S/4HANA')},
+        DateTimeOffset.UtcNow.ToString("O")
+    );
+
+    public List<EntityRecordDto> List() => [.._records];
+
+    public EntityRecordDto Create(EntityRecordDto input)
+    {
+        var id = string.IsNullOrWhiteSpace(input.Id) ? $"REC-{Random.Shared.Next(1000, 9999)}" : input.Id;
+        var saved = input with { Id = id, Payload = input.Payload ?? new() };
+        _records.Insert(0, saved);
+        return saved;
+    }
+
+    public EntityRecordDto? Update(string id, EntityRecordDto patch)
+    {
+        var idx = _records.FindIndex(r => r.Id == id);
+        if (idx < 0) return null;
+        var cur = _records[idx];
+        var updated = new EntityRecordDto(
+            id,
+            patch.Title ?? cur.Title,
+            patch.Status ?? cur.Status,
+            patch.Amount ?? cur.Amount,
+            patch.Payload ?? cur.Payload
+        );
+        _records[idx] = updated;
+        return updated;
+    }
+}
+`,
+      'backend/Mock/app-data.json': JSON.stringify(extractEmbeddedAppData(blueprint), null, 2),
+      'backend/Controllers/PortalController.cs': `using System.Text.Json;
+using Microsoft.AspNetCore.Mvc;
+using NttApp.Api.Models;
+using NttApp.Api.Services;
+
+namespace NttApp.Api.Controllers;
+
+[ApiController]
+[Route("api")]
+public class PortalController(MockDataRepository repository, IWebHostEnvironment env) : ControllerBase
+{
+    private Dictionary<string, object> LoadAppData()
+    {
+        var path = Path.Combine(env.ContentRootPath, "Mock", "app-data.json");
+        if (!System.IO.File.Exists(path)) return new();
+        var json = System.IO.File.ReadAllText(path);
+        return JsonSerializer.Deserialize<Dictionary<string, object>>(json) ?? new();
+    }
+
+    [HttpGet("bootstrap")]
+    public IActionResult Bootstrap()
+    {
+        return Ok(new HydrationPayloadDto(repository.GetSummary(), repository.List(), LoadAppData()));
+    }
+
+    [HttpGet("records")]
+    public IActionResult ListRecords() => Ok(repository.List());
+
+    [HttpPost("records")]
+    public IActionResult CreateRecord([FromBody] EntityRecordDto input) => Ok(repository.Create(input));
+
+    [HttpPatch("records/{id}")]
+    public IActionResult UpdateRecord(string id, [FromBody] EntityRecordDto patch)
+        => repository.Update(id, patch) is { } updated ? Ok(updated) : NotFound();
+
+    [HttpPost("sync")]
+    public IActionResult Sync() => Ok(new { ok = true, syncedAt = DateTimeOffset.UtcNow.ToString("O") });
+}
 `,
       'backend/Controllers/SapPortalController.cs': `using Microsoft.AspNetCore.Mvc;
 using NttApp.Api.Services;
@@ -2277,6 +2852,7 @@ public class SapODataService(HttpClient httpClient, IConfiguration config)
         {
           Logging: { LogLevel: { Default: 'Information', 'Microsoft.AspNetCore': 'Warning' } },
           AllowedHosts: '*',
+          Cors: { AllowedOrigins: ['http://localhost:5173', 'http://localhost:4200', 'http://localhost:3000'] },
           Sap: { ODataBaseUrl: '' },
         },
         null,
@@ -2297,6 +2873,7 @@ ENTRYPOINT ["dotnet", "NttApp.Api.dll"]
   }
 
   if (backend === 'nodejs') {
+    const seededRecords = buildSeededRecords(blueprint, extractEmbeddedAppData(blueprint));
     return {
       'backend/package.json': JSON.stringify(
         {
@@ -2326,18 +2903,88 @@ ENTRYPOINT ["dotnet", "NttApp.Api.dll"]
       ),
       'backend/src/index.ts': `import express from 'express';
 import cors from 'cors';
+import { portalRouter } from './routes/portalRoutes.js';
 import { sapRouter } from './routes/sapRoutes.js';
 
 const app = express();
 const port = Number(process.env.PORT || 8080);
+const allowedOrigins = (process.env.ALLOWED_ORIGINS || 'http://localhost:5173,http://localhost:4200,http://localhost:3000')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
 
-app.use(cors());
+app.use(cors({ origin: allowedOrigins }));
 app.use(express.json());
+app.use('/api', portalRouter);
 app.use('/api/sap', sapRouter);
 
 app.listen(port, () => {
   console.log(\`API running on http://localhost:\${port}\`);
 });
+`,
+      'backend/src/data/mockRepository.ts': `export interface EntityRecord {
+  id: string;
+  title: string;
+  status: string;
+  amount?: string;
+  payload: Record<string, unknown>;
+}
+
+const records: EntityRecord[] = ${JSON.stringify(seededRecords, null, 2)};
+
+export const summary = {
+  appName: ${JSON.stringify(blueprint.appName)},
+  clientName: ${JSON.stringify(blueprint.clientName)},
+  sector: ${JSON.stringify(blueprint.sector)},
+  integration: ${JSON.stringify(blueprint.integration || 'SAP S/4HANA')},
+  lastSyncedAt: new Date().toISOString(),
+};
+
+export function listRecords(): EntityRecord[] {
+  return [...records];
+}
+
+export function createRecord(input: Omit<EntityRecord, 'id'>): EntityRecord {
+  const saved: EntityRecord = { ...input, id: \`REC-\${Math.floor(1000 + Math.random() * 9000)}\` };
+  records.unshift(saved);
+  return saved;
+}
+
+export function updateRecord(id: string, patch: Partial<EntityRecord>): EntityRecord | null {
+  const idx = records.findIndex((r) => r.id === id);
+  if (idx < 0) return null;
+  records[idx] = { ...records[idx], ...patch, id };
+  return records[idx];
+}
+`,
+      'backend/src/mock/app-data.json': JSON.stringify(extractEmbeddedAppData(blueprint), null, 2),
+      'backend/src/routes/portalRoutes.ts': `import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Router } from 'express';
+import { createRecord, listRecords, summary, updateRecord } from '../data/mockRepository.js';
+
+const __dir = dirname(fileURLToPath(import.meta.url));
+const appData = JSON.parse(readFileSync(join(__dir, '../mock/app-data.json'), 'utf8')) as Record<string, unknown>;
+
+export const portalRouter = Router();
+
+portalRouter.get('/bootstrap', (_req, res) => {
+  const records = listRecords();
+  res.json({ summary: { ...summary, lastSyncedAt: new Date().toISOString() }, records, rawAppData: appData });
+});
+
+portalRouter.get('/records', (_req, res) => res.json(listRecords()));
+
+portalRouter.post('/records', (req, res) => res.json(createRecord(req.body || {})));
+
+portalRouter.patch('/records/:id', (req, res) => {
+  const updated = updateRecord(String(req.params.id), req.body || {});
+  if (!updated) return res.status(404).json({ error: 'Not found' });
+  return res.json(updated);
+});
+
+portalRouter.post('/sync', (_req, res) => res.json({ ok: true, syncedAt: new Date().toISOString() }));
 `,
       'backend/src/routes/sapRoutes.ts': `import { Router } from 'express';
 import { checkAtpStock, checkSapHealth, createSapOrder } from '../services/sapODataService.js';
@@ -2526,21 +3173,22 @@ export function generateProductionWebApp(
         firebaseConfig: configOrOptions ?? null,
       };
 
+  const hasBackend = options.backend !== 'none';
   const feFiles =
     options.frontend === 'angular'
-      ? generateAngularFrontend(blueprint)
+      ? generateAngularFrontend(blueprint, hasBackend)
       : options.frontend === 'vue'
-        ? generateVueFrontend(blueprint)
+        ? generateVueFrontend(blueprint, hasBackend)
         : options.frontend === 'nextjs'
-          ? generateNextJsFrontend(blueprint)
+          ? generateNextJsFrontend(blueprint, hasBackend)
           : options.frontend === 'flutter'
             ? generateFlutterFrontend(blueprint)
-            : generateReactFrontend(blueprint, options.firebaseConfig ?? null);
+            : generateReactFrontend(blueprint, options.firebaseConfig ?? null, hasBackend);
 
   const beFiles = generateBackendFiles(options.backend, blueprint);
   const out: Record<string, string> = {};
 
-  if (options.backend === 'none') {
+  if (!hasBackend) {
     Object.assign(out, feFiles);
   } else {
     for (const [rel, content] of Object.entries(feFiles)) {
@@ -2549,6 +3197,22 @@ export function generateProductionWebApp(
     }
     Object.assign(out, beFiles);
   }
+
+  out['.gitignore'] = `node_modules/
+dist/
+.next/
+.angular/
+out/
+target/
+bin/
+obj/
+.env
+.env.local
+.env.*.local
+*.log
+.DS_Store
+Thumbs.db
+`;
 
   out['README.md'] = buildMultiStackReadme(
     blueprint,
@@ -2565,6 +3229,188 @@ export function generateProductionWebApp(
   );
 
   return out;
+}
+
+function buildInjectAppDataTs(): string {
+  return `/**
+ * Prototype HTML içine gerçek API / mock verisini güvenli biçimde gömer.
+ * window.__APP_DATA__ = { ... } satırını window.__APP_DATA__ = window.__APP_DATA__ || { ... }
+ * olarak yeniden yazar ki inline mock veri gerçek servis yanıtını ezmesin.
+ */
+export function injectAppData(html: string, data: unknown): string {
+  if (!html) return html;
+  const safeJson = JSON.stringify(data ?? {}).replace(/</g, '\\\\u003c');
+  const scriptTag = \`<script>window.__APP_DATA__=\${safeJson};</script>\`;
+  const rewritten = html.replace(
+    /window\\.__APP_DATA__\\s*=\\s*\\{/g,
+    'window.__APP_DATA__ = window.__APP_DATA__ || {'
+  );
+  if (/<head[^>]*>/i.test(rewritten)) {
+    return rewritten.replace(/<head[^>]*>/i, (m) => \`\${m}\${scriptTag}\`);
+  }
+  if (/<html[^>]*>/i.test(rewritten)) {
+    return rewritten.replace(/<html[^>]*>/i, (m) => \`\${m}<head>\${scriptTag}</head>\`);
+  }
+  return \`\${scriptTag}\${rewritten}\`;
+}
+`;
+}
+
+interface SeededEntityRecord {
+  id: string;
+  title: string;
+  status: string;
+  amount?: string;
+  payload: Record<string, unknown>;
+}
+
+function buildSeededRecords(
+  blueprint: AppBlueprint,
+  embeddedData: Record<string, unknown>
+): SeededEntityRecord[] {
+  for (const page of blueprint.pages) {
+    const rows = page.table?.rows;
+    if (rows && rows.length > 0) {
+      return rows.map((row, idx) => {
+        const id = String(row.siparisNo || row.faturaNo || row.kod || row.plaka || row.id || `REC-${idx + 1}`);
+        const title = String(row.musteri || row.urun || row.hasta || row.surucu || row.title || `Kayıt ${idx + 1}`);
+        const status = String(row.durum || row.segment || row.status || 'Aktif');
+        const amount = row.tutar !== undefined ? String(row.tutar) : row.ucret !== undefined ? String(row.ucret) : undefined;
+        const consumed = new Set(['siparisNo', 'faturaNo', 'kod', 'plaka', 'id', 'musteri', 'urun', 'hasta', 'surucu', 'title', 'durum', 'segment', 'status', 'tutar', 'ucret', 'payload']);
+        const basePayload: Record<string, unknown> =
+          row.payload && typeof row.payload === 'object' && !Array.isArray(row.payload)
+            ? { ...(row.payload as Record<string, unknown>) }
+            : {};
+        for (const [k, v] of Object.entries(row)) {
+          if (!consumed.has(k)) basePayload[k] = v;
+        }
+        return { id, title, status, ...(amount !== undefined ? { amount } : {}), payload: basePayload };
+      });
+    }
+  }
+
+  for (const key of ['orders', 'jobs', 'invoices', 'menu', 'records', 'items']) {
+    const candidate = embeddedData[key];
+    if (Array.isArray(candidate) && candidate.length > 0 && typeof candidate[0] === 'object' && candidate[0] !== null) {
+      return candidate.slice(0, 12).map((entry, idx) => {
+        const rec = entry as Record<string, unknown>;
+        const id = String(rec.id || rec.no || rec.code || `${key.toUpperCase()}-${idx + 1}`);
+        const title = String(rec.name || rec.customer || rec.title || rec.items || `${blueprint.appName} #${idx + 1}`);
+        const status = String(rec.status || rec.priority || 'Aktif');
+        const amount =
+          rec.amount !== undefined
+            ? String(rec.amount)
+            : rec.total !== undefined
+              ? String(rec.total)
+              : rec.price !== undefined
+                ? String(rec.price)
+                : undefined;
+        const consumed = new Set(['id', 'no', 'code', 'name', 'customer', 'title', 'items', 'status', 'priority', 'amount', 'total', 'price', 'payload']);
+        const basePayload: Record<string, unknown> =
+          rec.payload && typeof rec.payload === 'object' && !Array.isArray(rec.payload)
+            ? { ...(rec.payload as Record<string, unknown>) }
+            : {};
+        for (const [k, v] of Object.entries(rec)) {
+          if (!consumed.has(k)) basePayload[k] = v;
+        }
+        return { id, title, status, ...(amount !== undefined ? { amount } : {}), payload: basePayload };
+      });
+    }
+  }
+
+  // 3. Domain-realistic seeded records per pocCategory (never generic placeholder rows)
+  if (blueprint.pocCategory === 'sap-portal') {
+    return [
+      { id: 'SO-4500089408', title: 'Demirtaş İnşaat — Çelik DN400 × 12', status: 'Yolda', amount: '₺240.100', payload: { plant: 'Gebze (1000)', waybill: 'IRS-2026-88412' } },
+      { id: 'SO-4500089405', title: 'Marmara Altyapı — PE100 DN160 × 40', status: 'Bloke (Kredi)', amount: '₺170.000', payload: { plant: 'İzmir (1020)', reason: 'VKM3 Kredi Limiti' } },
+      { id: 'SO-4500089402', title: 'Ege Sulama — PVC Koruge DN300 × 30', status: 'Teslim', amount: '₺89.400', payload: { plant: 'Gebze (1000)', waybill: 'IRS-2026-87904' } },
+      { id: 'SO-4500089396', title: 'Kuzey Enerji — Çelik DN600 × 6', status: 'Hazırlanıyor', amount: '₺195.000', payload: { plant: 'Gebze (1000)' } },
+    ];
+  }
+  if (blueprint.pocCategory === 'field-mobile') {
+    return [
+      { id: 'WO-80041928', title: 'Ahmet Yılmaz — WAX32M00TR Çamaşır Mak.', status: 'Acil', payload: { district: 'Kadıköy / Moda', issue: 'E:18 ısıtma hatası', slot: '14:00 - 15:30' } },
+      { id: 'WO-80041929', title: 'Selin Demir — KGN56VIF0N Buzdolabı', status: 'Garantili', payload: { district: 'Ataşehir / Batı', issue: 'Soğutma performans düşüşü', slot: '15:30 - 17:00' } },
+      { id: 'WO-80041931', title: 'Kerem Aydın — SMS4IKW61T Bulaşık Mak.', status: 'Bakım', payload: { district: 'Üsküdar / Çengelköy', issue: 'Periyodik bakım', slot: '17:00 - 18:30' } },
+    ];
+  }
+  if (blueprint.pocCategory === 'consumer-mobile') {
+    return [
+      { id: 'SKU-C1', title: 'Buzlu Caramel Latte', status: 'Aktif', amount: '₺145', payload: { category: 'Buzlu', calories: '210 kcal' } },
+      { id: 'SKU-C2', title: 'Flat White', status: 'Aktif', amount: '₺128', payload: { category: 'Sıcak', calories: '140 kcal' } },
+      { id: 'SKU-C3', title: 'Voltage Chiller', status: 'Aktif', amount: '₺168', payload: { category: 'Chiller', calories: '320 kcal' } },
+      { id: 'SKU-C7', title: 'San Sebastian Cheesecake', status: 'Aktif', amount: '₺175', payload: { category: 'Tatlı', calories: '410 kcal' } },
+    ];
+  }
+
+  return (blueprint.pages[0]?.kpis || []).map((kpi, idx) => ({
+    id: kpi.id || `KPI-${idx + 1}`,
+    title: kpi.label,
+    status: kpi.trend === 'up' ? 'Artış' : kpi.trend === 'down' ? 'Düşüş' : 'Stabil',
+    amount: kpi.value,
+    payload: { delta: kpi.delta, unit: kpi.unit || '' },
+  }));
+}
+
+function sanitizeTsPropName(key: string): string {
+  return /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(key) ? key : JSON.stringify(key);
+}
+
+function toPascalIdentifier(raw: string): string {
+  const cleaned = raw.replace(/[^A-Za-z0-9]+/g, ' ').trim();
+  const pascal = cleaned
+    .split(/\s+/)
+    .map((w) => (w ? w[0].toUpperCase() + w.slice(1) : ''))
+    .join('');
+  if (!pascal) return 'Item';
+  return /^[0-9]/.test(pascal) ? `T${pascal}` : pascal;
+}
+
+function generateTypedAppDataSchema(rootObj: Record<string, unknown>): string {
+  const interfaces = new Map<string, string>();
+  const usedNames = new Set<string>(['AppData', 'AppSummary', 'EntityRecord', 'ServiceResponse', 'IntegrationConfig', 'HydrationPayload']);
+
+  function uniqueName(base: string): string {
+    const pascal = toPascalIdentifier(base);
+    let name = pascal;
+    let n = 2;
+    while (usedNames.has(name)) {
+      name = `${pascal}${n++}`;
+    }
+    usedNames.add(name);
+    return name;
+  }
+
+  function inferType(value: unknown, hint: string, depth: number): string {
+    if (value === null || value === undefined) return 'unknown';
+    if (typeof value === 'string') return 'string';
+    if (typeof value === 'number') return 'number';
+    if (typeof value === 'boolean') return 'boolean';
+    if (Array.isArray(value)) {
+      if (value.length === 0) return 'unknown[]';
+      const elemType = inferType(value[0], `${hint}Item`, depth + 1);
+      return elemType.includes(' ') || elemType.includes('|') ? `Array<${elemType}>` : `${elemType}[]`;
+    }
+    if (typeof value === 'object' && depth < 4) {
+      const entries = Object.entries(value as Record<string, unknown>);
+      if (entries.length === 0) return 'Record<string, unknown>';
+      const ifaceName = uniqueName(hint);
+      const lines = entries.map(([k, v]) => `  ${sanitizeTsPropName(k)}: ${inferType(v, k, depth + 1)};`);
+      interfaces.set(ifaceName, `export interface ${ifaceName} {\n${lines.join('\n')}\n}`);
+      return ifaceName;
+    }
+    return 'Record<string, unknown>';
+  }
+
+  const rootEntries = Object.entries(rootObj);
+  const rootLines = rootEntries.map(([k, v]) => `  ${sanitizeTsPropName(k)}: ${inferType(v, k, 1)};`);
+  const appDataIface =
+    rootLines.length > 0
+      ? `export interface AppData {\n${rootLines.join('\n')}\n}`
+      : `export interface AppData {\n  appName: string;\n  records: EntityRecord[];\n}`;
+
+  const extra = Array.from(interfaces.values()).join('\n\n');
+  return extra ? `${extra}\n\n${appDataIface}` : appDataIface;
 }
 
 function extractEmbeddedAppData(blueprint: AppBlueprint): Record<string, unknown> {
@@ -2584,7 +3430,7 @@ function extractEmbeddedAppData(blueprint: AppBlueprint): Record<string, unknown
           continue;
         }
         if (inStr) {
-          if (ch === '\\\\') escaped = true;
+          if (ch === '\\') escaped = true;
           else if (ch === inStr) inStr = null;
           continue;
         }
@@ -2612,39 +3458,26 @@ function extractEmbeddedAppData(blueprint: AppBlueprint): Record<string, unknown
   }
 
   const firstPage = blueprint.pages[0];
+  const fallbackRecords = buildSeededRecords(blueprint, {});
   return {
     appName: blueprint.appName,
     clientName: blueprint.clientName,
     sector: blueprint.sector,
     integration: blueprint.integration || 'REST / OData',
     kpis: firstPage?.kpis || [],
-    records: firstPage?.table?.rows || [],
+    records: fallbackRecords,
     features: blueprint.featuresSummary,
   };
 }
 
 function generateSharedWebDataLayer(
   blueprint: AppBlueprint,
-  runtime: 'vite' | 'nextjs' | 'angular'
+  runtime: 'vite' | 'nextjs' | 'angular',
+  hasBackend = false
 ): Record<string, string> {
   const embeddedData = extractEmbeddedAppData(blueprint);
-  const firstRows = blueprint.pages[0]?.table?.rows || [];
-  const sampleRecords = firstRows.length
-    ? firstRows.map((row, idx) => ({
-        id: String(row.siparisNo || row.kod || row.faturaNo || row.plaka || `REC-${idx + 1}`),
-        title: String(row.musteri || row.urun || row.hasta || row.surucu || `Kayıt ${idx + 1}`),
-        status: String(row.durum || row.segment || 'Aktif'),
-        amount: row.tutar !== undefined ? String(row.tutar) : undefined,
-        payload: row,
-      }))
-    : [
-        {
-          id: 'REC-1001',
-          title: `${blueprint.clientName} Örnek Kayıt`,
-          status: 'Aktif',
-          payload: { sector: blueprint.sector },
-        },
-      ];
+  const sampleRecords = buildSeededRecords(blueprint, embeddedData);
+  const appDataSchema = generateTypedAppDataSchema(embeddedData);
 
   const modelsTs = `export interface AppSummary {
   appName: string;
@@ -2662,6 +3495,8 @@ export interface EntityRecord {
   payload: Record<string, unknown>;
 }
 
+${appDataSchema}
+
 export interface ServiceResponse<T> {
   data: T;
   source: 'mock' | 'live';
@@ -2677,11 +3512,11 @@ export interface IntegrationConfig {
 export interface HydrationPayload {
   summary: AppSummary;
   records: EntityRecord[];
-  rawAppData: Record<string, unknown>;
+  rawAppData: AppData;
 }
 `;
 
-  const mockDataTs = `import type { AppSummary, EntityRecord, HydrationPayload } from '../types/models';
+  const mockDataTs = `import type { AppData, AppSummary, EntityRecord, HydrationPayload } from '../types/models';
 
 export const MOCK_SUMMARY: AppSummary = ${JSON.stringify(
     {
@@ -2697,7 +3532,7 @@ export const MOCK_SUMMARY: AppSummary = ${JSON.stringify(
 
 export const MOCK_RECORDS: EntityRecord[] = ${JSON.stringify(sampleRecords, null, 2)};
 
-export const MOCK_APP_DATA: Record<string, unknown> = ${JSON.stringify(embeddedData, null, 2)};
+export const MOCK_APP_DATA: AppData = ${JSON.stringify(embeddedData, null, 2)} as AppData;
 
 export const MOCK_HYDRATION_PAYLOAD: HydrationPayload = {
   summary: MOCK_SUMMARY,
@@ -2706,17 +3541,18 @@ export const MOCK_HYDRATION_PAYLOAD: HydrationPayload = {
 };
 `;
 
+  const defaultBase = hasBackend ? '/api' : '';
   const envReader =
     runtime === 'vite'
       ? `const rawMode = (import.meta.env.VITE_API_MODE || 'mock').toLowerCase();
-const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\\/+$/, '');
+const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL || ${JSON.stringify(defaultBase)}).trim().replace(/\\/+$/, '');
 const sapODataUrl = (import.meta.env.VITE_SAP_ODATA_URL || '').trim().replace(/\\/+$/, '');`
       : runtime === 'nextjs'
         ? `const rawMode = (process.env.NEXT_PUBLIC_API_MODE || 'mock').toLowerCase();
-const apiBaseUrl = (process.env.NEXT_PUBLIC_API_BASE_URL || '').trim().replace(/\\/+$/, '');
+const apiBaseUrl = (process.env.NEXT_PUBLIC_API_BASE_URL || ${JSON.stringify(defaultBase)}).trim().replace(/\\/+$/, '');
 const sapODataUrl = (process.env.NEXT_PUBLIC_SAP_ODATA_URL || '').trim().replace(/\\/+$/, '');`
         : `const rawMode: string = 'mock';
-const apiBaseUrl = '';
+const apiBaseUrl = ${JSON.stringify(defaultBase)};
 const sapODataUrl = '';`;
 
   const dataServiceTs = `import type {
@@ -2728,6 +3564,10 @@ const sapODataUrl = '';`;
 import { MOCK_HYDRATION_PAYLOAD, MOCK_RECORDS } from '../data/mockData';
 
 ${envReader}
+
+if (rawMode === 'live' && !apiBaseUrl) {
+  console.warn('[TasarlayaNTT] API_MODE=live ancak API_BASE_URL boş; mock veriye düşülüyor.');
+}
 
 export const INTEGRATION_CONFIG: IntegrationConfig = {
   mode: rawMode === 'live' && Boolean(apiBaseUrl) ? 'live' : 'mock',
@@ -2757,7 +3597,17 @@ export async function fetchInitialData(): Promise<ServiceResponse<HydrationPaylo
   });
   if (!res.ok) throw new Error(\`Bootstrap API hatası: HTTP \${res.status}\`);
   const data = (await res.json()) as HydrationPayload;
-  return { data, source: 'live', latencyMs: Math.round(performance.now() - startedAt) };
+  const incomingRaw = (data.rawAppData || {}) as unknown as Record<string, unknown>;
+  const expectedKeys = Object.keys(MOCK_HYDRATION_PAYLOAD.rawAppData);
+  const missingKeys = expectedKeys.filter((k) => !(k in incomingRaw));
+  if (missingKeys.length > 0) {
+    console.warn(\`[TasarlayaNTT] /bootstrap rawAppData eksik alanlar (\${missingKeys.join(', ')}); mock alanlarla birleştiriliyor.\`);
+  }
+  const merged: HydrationPayload = {
+    ...data,
+    rawAppData: { ...MOCK_HYDRATION_PAYLOAD.rawAppData, ...incomingRaw } as HydrationPayload['rawAppData'],
+  };
+  return { data: merged, source: 'live', latencyMs: Math.round(performance.now() - startedAt) };
 }
 
 export async function listRecords(): Promise<ServiceResponse<EntityRecord[]>> {
@@ -2849,11 +3699,13 @@ export async function syncExternalSystem(): Promise<ServiceResponse<{ ok: boolea
     'src/types/models.ts': modelsTs,
     'src/data/mockData.ts': mockDataTs,
     'src/services/dataService.ts': dataServiceTs,
+    'src/utils/injectAppData.ts': buildInjectAppDataTs(),
   };
 }
 
 function generateFlutterDataLayer(blueprint: AppBlueprint): Record<string, string> {
   const embedded = extractEmbeddedAppData(blueprint);
+  const seeded = buildSeededRecords(blueprint, embedded);
   return {
     'lib/models/app_models.dart': `class EntityRecord {
   const EntityRecord({
@@ -2877,6 +3729,8 @@ function generateFlutterDataLayer(blueprint: AppBlueprint): Record<string, strin
 }
 `,
     'lib/data/mock_data.dart': `const Map<String, dynamic> mockAppData = ${JSON.stringify(embedded, null, 2)};
+
+const List<Map<String, dynamic>> mockRecords = ${JSON.stringify(seeded, null, 2)};
 `,
     'lib/services/data_service.dart': `import 'dart:convert';
 import 'package:http/http.dart' as http;
@@ -2884,7 +3738,7 @@ import '../data/mock_data.dart';
 import '../models/app_models.dart';
 
 class DataService {
-  DataService({this.apiBaseUrl = ''});
+  DataService({this.apiBaseUrl = const String.fromEnvironment('API_BASE_URL')});
 
   final String apiBaseUrl;
 
@@ -2898,7 +3752,9 @@ class DataService {
   }
 
   Future<List<EntityRecord>> listRecords() async {
-    if (!isLive) return const [];
+    if (!isLive) {
+      return mockRecords.map(EntityRecord.fromJson).toList();
+    }
     final res = await http.get(Uri.parse('\$apiBaseUrl/records'));
     if (res.statusCode != 200) throw Exception('API error: HTTP \${res.statusCode}');
     final list = jsonDecode(res.body) as List<dynamic>;
@@ -2916,65 +3772,143 @@ function buildIntegrationGuide(
   customPrompt?: string
 ): string {
   const fePrefix = backend === 'none' ? '' : 'frontend/';
-  const dataLayerMap =
-    frontend === 'flutter'
-      ? `| \`${fePrefix}lib/models/app_models.dart\` | Domain DTO / model sınıfları |
-| \`${fePrefix}lib/data/mock_data.dart\` | İzole mock veri (gerçek API bağlanınca kullanılmaz) |
-| \`${fePrefix}lib/services/data_service.dart\` | Mock ↔ Live geçişli repository servisi |
-| \`${fePrefix}lib/services/sap_odata_service.dart\` | SAP S/4HANA OData v4 / BAPI adaptörü |
-| \`${fePrefix}assets/prototype.html\` | Onaylanan yüksek kaliteli UI prototipi |`
-      : `| \`${fePrefix}src/types/models.ts\` | Domain DTO tipleri (\`AppSummary\`, \`EntityRecord\`, \`ServiceResponse<T>\`, \`HydrationPayload\`) |
-| \`${fePrefix}src/data/mockData.ts\` | İzole mock veri (\`window.__APP_DATA__\` kaynaklı veya blueprint türevi) |
-| \`${fePrefix}src/services/dataService.ts\` | Mock ↔ Live geçişli async repository (\`fetchInitialData\`, \`listRecords\`, \`createRecord\`, \`updateRecord\`, \`syncExternalSystem\`) |
-| \`${fePrefix}src/${frontend === 'angular' ? 'app/services/sap-odata.service.ts' : frontend === 'vue' ? 'services/sapODataService.ts' : frontend === 'nextjs' ? 'lib/sapODataAdapter.ts' : 'services/sapODataAdapter.ts'}\` | SAP S/4HANA OData v4 / BAPI adaptörü |`;
+  const embedded = extractEmbeddedAppData(blueprint);
+  const seeded = buildSeededRecords(blueprint, embedded).slice(0, 2);
+  const topKeys = Object.keys(embedded);
 
-  const backendSection =
+  const sampleBootstrapJson = JSON.stringify(
+    {
+      summary: {
+        appName: blueprint.appName,
+        clientName: blueprint.clientName,
+        sector: blueprint.sector,
+        integration: blueprint.integration || 'REST / SAP OData',
+        lastSyncedAt: '2026-12-26T12:00:00Z',
+      },
+      records: seeded,
+      rawAppData: Object.fromEntries(topKeys.slice(0, 5).map((k) => [k, embedded[k]])),
+    },
+    null,
+    2
+  );
+
+  const dataServicePath =
+    frontend === 'flutter'
+      ? `${fePrefix}lib/services/data_service.dart`
+      : frontend === 'angular'
+        ? `${fePrefix}src/app/core/data.service.ts`
+        : `${fePrefix}src/services/dataService.ts`;
+
+  const modelsPath =
+    frontend === 'flutter'
+      ? `${fePrefix}lib/models/app_models.dart`
+      : `${fePrefix}src/types/models.ts`;
+
+  const mockDataPath =
+    frontend === 'flutter'
+      ? `${fePrefix}lib/data/mock_data.dart`
+      : `${fePrefix}src/data/mockData.ts`;
+
+  const sapPath =
+    frontend === 'flutter'
+      ? `${fePrefix}lib/services/sap_odata_service.dart`
+      : frontend === 'angular'
+        ? `${fePrefix}src/app/services/sap-odata.service.ts`
+        : frontend === 'vue'
+          ? `${fePrefix}src/services/sapODataService.ts`
+          : frontend === 'nextjs'
+            ? `${fePrefix}src/lib/sapODataAdapter.ts`
+            : `${fePrefix}src/services/sapODataAdapter.ts`;
+
+  const envInstructions =
+    frontend === 'angular'
+      ? `- Development (mock): \`${fePrefix}src/environments/environment.development.ts\` (\`apiMode: 'mock'\`, \`proxy.conf.json\` → \`http://localhost:8080\`)
+- Production (live): \`${fePrefix}src/environments/environment.ts\` (\`apiMode: 'live'\`, \`apiBaseUrl: '/api'\`, \`sapODataUrl\`)`
+      : frontend === 'nextjs'
+        ? `- \`.env.local\`: \`NEXT_PUBLIC_API_MODE=live\`, \`NEXT_PUBLIC_API_BASE_URL=/api\`, \`NEXT_PUBLIC_SAP_ODATA_URL=https://...\``
+        : frontend === 'flutter'
+          ? `- Çalıştırma parametresi: \`flutter run --dart-define=API_BASE_URL=https://api.sirketiniz.com/api\``
+          : `- \`.env\`: \`VITE_API_MODE=live\`, \`VITE_API_BASE_URL=/api\`, \`VITE_SAP_ODATA_URL=https://...\``;
+
+  const verifyCommands: string[] = [];
+  if (frontend === 'angular') verifyCommands.push(backend === 'none' ? 'npx ng build' : '(cd frontend && npx ng build)');
+  else if (frontend === 'flutter') verifyCommands.push(backend === 'none' ? 'flutter analyze' : '(cd frontend && flutter analyze)');
+  else verifyCommands.push(backend === 'none' ? 'npm run build' : '(cd frontend && npm run build)');
+
+  if (backend === 'java-spring') verifyCommands.push('(cd backend && mvn -q verify)');
+  else if (backend === 'dotnet') verifyCommands.push('(cd backend && dotnet build)');
+  else if (backend === 'nodejs') verifyCommands.push('(cd backend && npm run build)');
+  else if (backend === 'sap-cap') verifyCommands.push('(cd backend && npx cds build)');
+
+  const backendContractSection =
     backend === 'none'
       ? ''
-      : `\n### Backend (\`backend/\` — ${backend.toUpperCase()})\n- Health: \`GET /api/sap/health\`\n- ATP Stock: \`GET /api/sap/atp?material=...&plant=1000\`\n- Sales Order: \`POST /api/sap/orders\`\n`;
+      : `\n## 3. Frontend → Backend → SAP Akışı & Endpoint Tablosu
+
+\`${frontend.toUpperCase()} (/api/* proxy)\` → \`${backend.toUpperCase()} (:8080)\` → \`SAP S/4HANA OData / DB\`
+
+| Method | Path | Açıklama | Response |
+| --- | --- | --- | --- |
+| \`GET\` | \`/api/bootstrap\` | Uygulama açılış verisi (\`injectAppData\` ile iframe'e gömülür) | \`HydrationPayloadDto\` |
+| \`GET\` | \`/api/records\` | Kayıt listesi | \`EntityRecordDto[]\` |
+| \`POST\` | \`/api/records\` | Yeni kayıt oluşturma | \`EntityRecordDto\` |
+| \`PATCH\` | \`/api/records/{id}\` | Kayıt güncelleme | \`EntityRecordDto\` |
+| \`POST\` | \`/api/sync\` | Dış sistem eşitleme | \`{ ok, syncedAt }\` |
+| \`GET\` | \`/api/sap/health\` | SAP bağlantı durumu | \`{ connected, system }\` |
+| \`GET\` | \`/api/sap/atp?material=&plant=1000\` | Canlı ATP stok sorgusu | \`{ material, plant, availableQty }\` |
+| \`POST\` | \`/api/sap/orders\` | SAP SD sipariş oluşturma | \`{ documentNumber, status, source }\` |
+
+> CORS: \`${backend === 'java-spring' ? 'app.cors.allowed-origins (application.yml)' : backend === 'dotnet' ? 'Cors:AllowedOrigins (appsettings.json)' : 'ALLOWED_ORIGINS env'}\` üzerinden yönetilir (wildcard \`*\` kullanılmaz).\n`;
 
   return `# ${blueprint.appName} — INTEGRATION.md (AI Handoff Spec)
 
 Bu paket **TasarlayaNTT** tarafından **${frontend.toUpperCase()}**${backend !== 'none' ? ` + **${backend.toUpperCase()}**` : ''} mimarisiyle, UI katmanı ile mock/API servis katmanı temiz biçimde ayrılmış olarak üretilmiştir.
 
-> **Hedef / Goal:** Arayüz tasarımını (UI/UX) bozmadan yalnızca \`dataService\` ve \`sapODataAdapter\` metodlarını gerçek REST / SAP OData / DB servislerine bağlayın.
-${customPrompt?.trim() ? `\n> **Özel Mimari Talep:** ${customPrompt.trim()}\n` : ''}
-## 1. Proje Klasör Haritası / Folder Map
+${customPrompt?.trim() ? `> **Özel Mimari Talep:** ${customPrompt.trim()}\n` : ''}
+## 1. Proje Klasör Haritası
 
-| Dosya / File | Sorumluluk / Responsibility |
+| Dosya | Sorumluluk |
 | --- | --- |
-${dataLayerMap}
-${backendSection}
+| \`${modelsPath}\` | Domain DTO tipleri (inferred \`AppData\`, \`AppSummary\`, \`EntityRecord\`, \`HydrationPayload\`) |
+| \`${mockDataPath}\` | İzole mock veri (gerçek API bağlandığında testlerde kalır) |
+| \`${dataServicePath}\` | Mock ↔ Live repository servisi (\`fetchInitialData\`, \`listRecords\`, \`createRecord\`, \`updateRecord\`, \`syncExternalSystem\`) |
+| \`${sapPath}\` | SAP S/4HANA OData v4 / BAPI adaptörü |
+${frontend !== 'flutter' ? `| \`${fePrefix}${frontend === 'angular' ? 'src/app/core/inject-app-data.ts' : 'src/utils/injectAppData.ts'}\` | Açılışta veriyi \`window.__APP_DATA__\` içine güvenli enjekte eder |` : ''}
+${backend !== 'none' ? `| \`backend/\` | ${backend.toUpperCase()} API katmanı (typed DTOs + \`MockDataRepository\` + CORS config) |` : ''}
 
-## 2. Mock → Gerçek API / SAP OData Geçiş Listesi
+## 2. \`AppData\` Üst Düzey Alanları & Örnek \`GET /api/bootstrap\` Yanıtı
 
-- [ ] \`.env\` ortam değişkenlerini tanımlayın:
-  - \`VITE_API_MODE=live\` *(mock yerine gerçek servisi aktive eder; Next.js için \`NEXT_PUBLIC_API_MODE=live\`)*
-  - \`VITE_API_BASE_URL=https://api.sirketiniz.com/v1\`
-  - \`VITE_SAP_ODATA_URL=https://sap-gateway.sirketiniz.com/sap/opu/odata/sap\`
-- [ ] \`${fePrefix}src/services/dataService.ts\` içindeki \`getAuthHeaders()\` fonksiyonuna gerçek **OAuth2 / Bearer token** sağlayıcısını ekleyin.
-- [ ] Aşağıdaki servis metodlarını gerçek endpoint'lere bağlayın:
-  - [ ] \`fetchInitialData()\` → \`GET /bootstrap\` (ekranı \`tasarlayantt-hydrate-data\` ile besler)
-  - [ ] \`listRecords()\` → \`GET /records\`
-  - [ ] \`createRecord(input)\` → \`POST /records\`
-  - [ ] \`updateRecord(id, patch)\` → \`PATCH /records/:id\`
-  - [ ] \`syncExternalSystem()\` → \`POST /sync\`
-- [ ] SAP entegrasyonu varsa \`sapODataAdapter\` (\`API_MATERIAL_STOCK_SRV\`, \`API_SALES_ORDER_SRV\`) içinde CSRF token ve SAP Client (\`sap-client\`) başlıklarını ekleyin.
-- [ ] Entegrasyon tamamlandığında \`mockData.ts\` dosyasını üretim build'inden kaldırın veya sadece unit testlerde kullanın.
+- **Gerçek \`AppData\` alanları:** ${topKeys.map((k) => `\`${k}\``).join(', ')}
+- **Ortam ayarları (${frontend.toUpperCase()}):**
+${envInstructions
+  .split('\n')
+  .map((l) => `  ${l}`)
+  .join('\n')}
 
-## 3. Hazır AI Kodlama Ajanı Prompt'u (Copy-Paste Handoff Prompt)
+\`\`\`json
+${sampleBootstrapJson}
+\`\`\`
+${backendContractSection}
+## 4. Mock → Gerçek API Kontrol Listesi
 
-Aşağıdaki metni **Cursor / Antigravity / Claude Code / Codex** içine yapıştırarak gerçek servis entegrasyonunu dakikalar içinde başlatabilirsiniz:
+- [ ] Ortam değişkenlerini / environment dosyasını \`live\` moduna çevirin.
+- [ ] \`${dataServicePath}\` içindeki auth başlıklarına gerçek **OAuth2 / Bearer token** sağlayıcısını ekleyin.
+- [ ] \`${sapPath}\` içinde CSRF token ve \`sap-client\` başlıklarını tanımlayın.
+- [ ] Prototype HTML içinde canlı güncelleme gerekirse \`window.addEventListener('tasarlayantt:data', ...)\` dinleyicisini kullanın.
+
+## 5. Hazır AI Kodlama Ajanı Prompt'u (Cursor / Antigravity / Claude Code / Codex)
 
 \`\`\`text
 Follow INTEGRATION.md in this repository.
 CRITICAL: Keep the existing visual UI, layout, typography, responsiveness, and interactions UNTOUCHED.
 Replace ONLY the mock implementations inside:
-- ${fePrefix}${frontend === 'flutter' ? 'lib/services/data_service.dart' : 'src/services/dataService.ts'}
-- ${fePrefix}${frontend === 'flutter' ? 'lib/services/sap_odata_service.dart' : frontend === 'angular' ? 'src/app/services/sap-odata.service.ts' : frontend === 'vue' ? 'src/services/sapODataService.ts' : frontend === 'nextjs' ? 'src/lib/sapODataAdapter.ts' : 'src/services/sapODataAdapter.ts'}
-${backend !== 'none' ? '- backend/ controller & service classes\n' : ''}
-Wire these methods to our real endpoints using environment variables (API_MODE=live, API_BASE_URL, SAP_ODATA_URL) and OAuth2/Bearer auth headers, preserving the TypeScript/Dart DTO contracts defined in models.ts / app_models.dart.
-When finished, run typecheck + production build and report every changed endpoint mapping.
+- ${dataServicePath}
+- ${sapPath}
+${backend !== 'none' ? '- backend/ MockDataRepository & SapODataService classes\n' : ''}
+Preserve the exact DTO contracts defined in ${modelsPath}.
+After wiring real endpoints and auth headers, run:
+${verifyCommands.map((c) => `  ${c}`).join('\n')}
+Report every updated endpoint mapping and verification result.
 \`\`\`
 `;
 }

@@ -310,16 +310,26 @@ export default function App() {
   const handleCreateNewProject = useCallback(
     (preset?: PresetCatalogEntry) => {
       const chosenBlueprint = preset?.blueprint ?? DEFAULT_POC_BLUEPRINT;
-      const newProj = buildProjectFromBlueprint(chosenBlueprint);
+      const cloned = JSON.parse(JSON.stringify(chosenBlueprint)) as AppBlueprint;
+      const existingNames = new Set(projects.map((p) => p.clientName.trim().toLocaleLowerCase('tr-TR')));
+      const baseName = cloned.clientName.trim();
+      if (existingNames.has(baseName.toLocaleLowerCase('tr-TR'))) {
+        let idx = 2;
+        while (existingNames.has(`${baseName} (${idx})`.toLocaleLowerCase('tr-TR'))) {
+          idx += 1;
+        }
+        cloned.clientName = `${baseName} (${idx})`;
+      }
+      const newProj = buildProjectFromBlueprint(cloned);
       setProjects((prev) => [newProj, ...prev]);
       setActiveProjectId(newProj.id);
       setDesignOverrides(EMPTY_OVERRIDES);
-      if (chosenBlueprint.recommendedView) {
-        setViewMode(chosenBlueprint.recommendedView);
+      if (cloned.recommendedView) {
+        setViewMode(cloned.recommendedView);
       }
       void persistProjectCloud(newProj);
     },
-    [persistProjectCloud]
+    [persistProjectCloud, projects]
   );
 
   const handleDeleteProject = useCallback(
@@ -386,6 +396,7 @@ export default function App() {
       targetBlueprint: AppBlueprint,
       payload: {
         text: string;
+        displayText?: string;
         inputType: 'text' | 'voice';
         audioBase64?: string;
         audioMimeType?: string;
@@ -404,20 +415,33 @@ export default function App() {
           ? ` (+${payload.images.length} görsel)`
           : '';
 
+      const visibleContent =
+        (payload.displayText?.trim() ||
+          payload.text.trim() ||
+          `Sesli komut (${payload.durationSec ?? 1}s)`) + imgNote;
+
       const userMsg: ChatMessage = {
         id: userMsgId,
         role: 'user',
-        content:
-          (payload.text.trim() || `Sesli komut (${payload.durationSec ?? 1}s)`) + imgNote,
+        content: visibleContent,
         createdAt: now,
         inputType: payload.inputType,
         transcript: payload.inputType === 'voice' ? payload.text.trim() || undefined : undefined,
       };
 
+      // Deduplicate failed retry turns: if previous turn failed with identical visible text, replace it
+      const existingMessages = targetProject.messages;
+      let baseMessages = existingMessages;
+      const lastMsg = existingMessages[existingMessages.length - 1];
+      const prevMsg = existingMessages[existingMessages.length - 2];
+      if (lastMsg?.isError && prevMsg?.role === 'user' && prevMsg.content === visibleContent) {
+        baseMessages = existingMessages.slice(0, -2);
+      }
+
       setProjects((prev) =>
         prev.map((p) =>
           p.id === projectId
-            ? { ...p, messages: [...p.messages, userMsg], updatedAt: now }
+            ? { ...p, messages: [...baseMessages, userMsg], updatedAt: now }
             : p
         )
       );
@@ -429,7 +453,7 @@ export default function App() {
         const result = await generateBlueprintRevision({
           prompt: payload.text,
           currentBlueprint: targetBlueprint,
-          history: targetProject.messages,
+          history: baseMessages,
           apiKey: settings.geminiApiKey,
           hasServerKey,
           model: settings.geminiModel,
@@ -467,14 +491,14 @@ export default function App() {
           changeTags: result.changeTags,
         };
 
-        const patchedMessages = targetProject.messages
+        const patchedMessages = baseMessages
           .concat(userMsg)
           .map((m) =>
             m.id === userMsgId && result.transcript
               ? {
                   ...m,
                   transcript: result.transcript,
-                  content: payload.text.trim() || result.transcript,
+                  content: payload.displayText?.trim() || payload.text.trim() || result.transcript,
                 }
               : m
           );
@@ -498,7 +522,7 @@ export default function App() {
                 ? {
                     ...m,
                     transcript: result.transcript,
-                    content: payload.text.trim() || result.transcript,
+                    content: payload.displayText?.trim() || payload.text.trim() || result.transcript,
                   }
                 : m
             );
@@ -644,6 +668,7 @@ export default function App() {
 
   const handlePolishDesign = useCallback(() => {
     void runRevisionForTarget(activeProject, activeBlueprint, {
+      displayText: '✨ Parlat · Art-director polish',
       text: 'Kıdemli ürün tasarımcısı gözüyle bu ekranı baştan parlat: tipografi hiyerarşisini, boşluk düzenini, kontrastı, inline SVG ikonlarını, kart estetiğini ve mobil alt navigasyon sabitlemesini Apple/Linear/Fiori seviyesine çıkar; sahte durum çubuklarını ve çiğ gökkuşağı renklerini temizle, tüm etkileşimleri koru.',
       inputType: 'text',
     });

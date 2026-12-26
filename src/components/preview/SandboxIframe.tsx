@@ -39,6 +39,17 @@ html, body {
   border-radius: 999px;
 }
 *::-webkit-scrollbar-thumb:hover { background: rgba(128, 128, 128, 0.48); }
+@media (max-width: 460px) {
+  * {
+    scrollbar-width: none !important;
+    -ms-overflow-style: none !important;
+  }
+  *::-webkit-scrollbar {
+    display: none !important;
+    width: 0 !important;
+    height: 0 !important;
+  }
+}
 .tabular-nums { font-variant-numeric: tabular-nums; }
 img, svg, canvas, video { max-width: 100%; }
 table { max-width: 100%; }
@@ -188,9 +199,10 @@ const RUNTIME_SCRIPT = `<style id="tasarlayantt-live-overrides"></style>
       setTimeout(runLayoutAudit, 80);
     }
     if (e.data.type === 'tasarlayantt-hydrate-data') {
-      window.__APP_DATA__ = e.data.payload;
+      var incoming = e.data.payload;
+      window.__APP_DATA__ = (incoming && typeof incoming === 'object' && incoming.rawAppData) ? incoming.rawAppData : incoming;
       try {
-        window.dispatchEvent(new CustomEvent('tasarlayantt:data', { detail: e.data.payload }));
+        window.dispatchEvent(new CustomEvent('tasarlayantt:data', { detail: window.__APP_DATA__ }));
       } catch (_) {}
     }
   });

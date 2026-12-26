@@ -28,7 +28,8 @@ Kesin Tasarım & Kalite Kuralları (anti-slop):
 - ZORUNLU GÖRSEL HİYERARŞİ: Temiz 2 tonlu yüzey hiyerarşisi (tuval → ince 1px kenarlı kart), tek ölçülü kurumsal vurgu rengi, güçlü tipografi kontrastı, tabular-nums sayılar, tıklanabilir detay çekmeceleri/modalları ve gerçekçi Türkçe kurumsal veriler kullan.
 - ZORUNLU MOBİL MİMARİ (<= 640px & Mobil POC): Kök düzen mutlaka height: 100dvh; display: flex; flex-direction: column; overflow: hidden; olmalı; içerik <main style="flex:1; overflow-y:auto;"> içinde akmalı ve alt navigasyon (<nav>) HER ZAMAN ekranın altında sabit ve görünür kalmalı (asla kaydırma altında kaybolmamalı!). İnce/gizli kaydırma çubuğu (scrollbar-width: thin) kullan.
   * Desktop sidebars <= 640px ekranlarda temiz üst başlık + yatay sekme çubuğu veya sabit alt navigasyona dönüşmelidir; tablolar overflow-x: auto sarmalayıcı içinde olmalı ve document.documentElement.scrollWidth <= window.innerWidth kuralı her zaman sağlanmalıdır.
-- ZORUNLU VERİ AYRIŞTIRMA: <script> bloğunun en başında tüm mock verileri window.__APP_DATA__ = { ... }; tek bir temiz nesne içinde topla ve UI'ı bu nesneden render et (böylece export sonrası gerçek API/SAP servisleriyle değiştirmek çok kolay olur!).
+- ZORUNLU VERİ AYRIŞTIRMA: <script> bloğunun en başında tüm mock verileri window.__APP_DATA__ = window.__APP_DATA__ || { ... }; tek bir temiz nesne içinde topla, tüm arayüzü bir render() fonksiyonu içinden bu nesneyi okuyarak çiz ve window.addEventListener('tasarlayantt:data', () => render()); dinleyicisini ekle (böylece export sonrası gerçek API/SAP verisi yüklendiğinde ekran anında güncellenir!).
+- GÜNCEL TARİH KURALI: Tüm mock tarih, dönem, fatura ve çeyrek verilerini (ör. son 30 gün, içinde bulunulan çeyrek/yıl) kullanıcı mesajında verilen güncel tarihe göre üret; asla eski yıllardan (ör. 2024) tarih uydurma.
 - Mevcut customHtmlOverlay üzerinde revizyon isteniyorsa tüm çalışan etkileşimleri koruyarak istenen değişikliği uygula.`;
 
 export function validateApiKey(raw) {
@@ -149,6 +150,23 @@ export function computeAttemptTimeoutMs(remainingMs, hasMore, thinkingLevel = 'M
   return Math.max(15_000, remainingMs);
 }
 
+export function getMaxOutputTokensForThinking(thinkingLevel = 'MEDIUM') {
+  return normalizeThinkingLevel(thinkingLevel) === 'HIGH' ? 32768 : 16384;
+}
+
+export function formatFinishReasonError(finishReason, model) {
+  if (!finishReason) return null;
+  const reason = String(finishReason).toUpperCase();
+  if (reason === 'STOP' || reason === 'FINISH_REASON_UNSPECIFIED') return null;
+  if (reason === 'MAX_TOKENS') {
+    return `Yanıt maksimum token sınırına ulaştı (${model}). Daha düşük kalite seviyesi veya daha kısa bir brif deneyin.`;
+  }
+  if (reason === 'SAFETY' || reason === 'RECITATION' || reason === 'PROHIBITED_CONTENT' || reason === 'BLOCKLIST') {
+    return `Gemini güvenlik filtresi yanıtı durdurdu (${reason}, ${model}).`;
+  }
+  return null;
+}
+
 async function postGeminiWithFallback({
   apiKey,
   model,
@@ -169,10 +187,13 @@ async function postGeminiWithFallback({
     const remainingMs = deadline - Date.now();
     const attemptTimeoutMs = computeAttemptTimeoutMs(remainingMs, hasMore, normalizedLevel);
 
-    // Clone generationConfig per model: only Gemini 4 models accept thinkingConfig.thinkingLevel
+    // Clone generationConfig per model: only Gemini 4 models accept thinkingConfig
     const baseGenConfig = payload?.generationConfig ? { ...payload.generationConfig } : {};
     if (currentModel.startsWith('gemini-4-')) {
-      baseGenConfig.thinkingConfig = { thinkingLevel: normalizedLevel };
+      baseGenConfig.thinkingConfig = {
+        thinkingLevel: normalizedLevel,
+        includeThoughts: true,
+      };
     } else {
       delete baseGenConfig.thinkingConfig;
     }
@@ -464,6 +485,7 @@ export async function executeGeminiGenerate(body, serverKey = '') {
   const imageNote = refImages.length > 0
     ? `\n\nEkli referans görseller: ${refImages.length} adet ekran görüntüsü/eskiz/logo eklendi. Bunları renk paleti, düzen, görsel dil ve marka kimliği açısından referans alarak tasarımı oluştur.`
     : '';
+  const dateNote = `\n\n${formatCurrentDateNoteTr()}`;
   const userText =
     `Mevcut AppBlueprint JSON:\n${compactBlueprintJson}\n\nKullanıcı talebi:\n` +
     (promptStr || (hasAudio
@@ -471,6 +493,7 @@ export async function executeGeminiGenerate(body, serverKey = '') {
       : refImages.length > 0
         ? 'Ekli referans görsellere uygun modern, responsive bir tasarım oluştur.'
         : '')) +
+    dateNote +
     imageNote;
 
   const userParts = [{ text: userText }];
@@ -505,7 +528,7 @@ export async function executeGeminiGenerate(body, serverKey = '') {
       contents,
       generationConfig: {
         temperature: 0.55,
-        maxOutputTokens: 16384,
+        maxOutputTokens: getMaxOutputTokensForThinking(thinkingLevel),
       },
     },
     totalTimeoutMs: 260_000,
@@ -519,6 +542,11 @@ export async function executeGeminiGenerate(body, serverKey = '') {
     throw new Error(redactSecret(`Gemini JSON yanıt hatası: ${err?.message || err}`, apiKey));
   }
 
+  const finishErr = formatFinishReasonError(data?.candidates?.[0]?.finishReason, usedModel);
+  if (finishErr) {
+    throw new Error(finishErr);
+  }
+
   const rawText = extractCandidateText(data);
   if (!rawText.trim()) {
     const reason = data?.promptFeedback?.blockReason;
@@ -528,6 +556,17 @@ export async function executeGeminiGenerate(body, serverKey = '') {
 
   const parsedEnvelope = parseGeminiEnvelope(rawText, body?.currentBlueprintJson);
   return { ...parsedEnvelope, usedModel };
+}
+
+export function formatCurrentDateNoteTr(date = new Date()) {
+  const formatted = date.toLocaleDateString('tr-TR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  });
+  const year = date.getUTCFullYear();
+  const quarter = Math.floor(date.getUTCMonth() / 3) + 1;
+  return `Bugünün tarihi: ${formatted} (Q${quarter} ${year}). Tüm mock tarih, dönem ve çeyrekleri bu tarihe göre güncel üret (son 30 gün, Q${quarter} ${year}).`;
 }
 
 function buildGenerateContents(body) {
@@ -558,6 +597,7 @@ function buildGenerateContents(body) {
   const imageNote = refImages.length > 0
     ? `\n\nEkli referans görseller: ${refImages.length} adet ekran görüntüsü/eskiz/logo eklendi. Bunları renk paleti, düzen, görsel dil ve marka kimliği açısından referans alarak tasarımı oluştur.`
     : '';
+  const dateNote = `\n\n${formatCurrentDateNoteTr()}`;
   const userText =
     `Mevcut AppBlueprint JSON:\n${compactBlueprintJson}\n\nKullanıcı talebi:\n` +
     (promptStr || (hasAudio
@@ -565,6 +605,7 @@ function buildGenerateContents(body) {
       : refImages.length > 0
         ? 'Ekli referans görsellere uygun modern, responsive bir tasarım oluştur.'
         : '')) +
+    dateNote +
     imageNote;
 
   const userParts = [{ text: userText }];
@@ -591,11 +632,28 @@ function buildGenerateContents(body) {
   return contents;
 }
 
+export function computeIdleStallTimeoutMs(
+  hasReceivedChunk,
+  remainingMs,
+  hasMore,
+  thinkingLevel = 'MEDIUM'
+) {
+  if (hasReceivedChunk) {
+    return Math.min(45_000, Math.max(5_000, remainingMs));
+  }
+  return computeAttemptTimeoutMs(remainingMs, hasMore, thinkingLevel);
+}
+
 /**
  * True SSE streaming generator calling Google's `:streamGenerateContent?alt=sse`.
  * Emits `status`, `progress`, `done`, or throws (so caller emits `error`).
  */
-export async function executeGeminiGenerateStream(body, serverKey = '', sendEvent = () => {}) {
+export async function executeGeminiGenerateStream(
+  body,
+  serverKey = '',
+  sendEvent = () => {},
+  { signal: externalSignal } = {}
+) {
   const rawKey = typeof body?.apiKey === 'string' && body.apiKey.trim()
     ? body.apiKey
     : serverKey;
@@ -610,10 +668,11 @@ export async function executeGeminiGenerateStream(body, serverKey = '', sendEven
   sendEvent('status', { stage: 'connecting', model: models[0], thinkingLevel });
 
   for (let i = 0; i < models.length; i += 1) {
+    if (externalSignal?.aborted) {
+      throw new Error('İstemci bağlantıyı kapattı.');
+    }
     const currentModel = models[i];
     const hasMore = i < models.length - 1;
-    const remainingMs = deadline - Date.now();
-    const attemptTimeoutMs = computeAttemptTimeoutMs(remainingMs, hasMore, thinkingLevel);
     const url = `${GEMINI_API_BASE}/${currentModel}:streamGenerateContent?alt=sse`;
 
     if (i > 0) {
@@ -622,17 +681,45 @@ export async function executeGeminiGenerateStream(body, serverKey = '', sendEven
 
     const genConfig = {
       temperature: 0.55,
-      maxOutputTokens: 16384,
+      maxOutputTokens: getMaxOutputTokensForThinking(thinkingLevel),
     };
     if (currentModel.startsWith('gemini-4-')) {
-      genConfig.thinkingConfig = { thinkingLevel };
+      genConfig.thinkingConfig = {
+        thinkingLevel,
+        includeThoughts: true,
+      };
     }
 
     const abortController = new AbortController();
-    const timer = setTimeout(() => abortController.abort(new Error('timeout')), attemptTimeoutMs);
+    const onExternalAbort = () => abortController.abort(new Error('client_disconnected'));
+    if (externalSignal) {
+      if (externalSignal.aborted) {
+        onExternalAbort();
+      } else {
+        externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+      }
+    }
+    const deadlineRemainingMs = Math.max(5_000, deadline - Date.now());
+    const overallTimer = setTimeout(
+      () => abortController.abort(new Error('overall_timeout')),
+      deadlineRemainingMs
+    );
+    let idleTimer = null;
+    const resetIdleTimer = (hasReceivedChunk) => {
+      if (idleTimer) clearTimeout(idleTimer);
+      const stallMs = computeIdleStallTimeoutMs(
+        hasReceivedChunk,
+        deadline - Date.now(),
+        hasMore,
+        thinkingLevel
+      );
+      idleTimer = setTimeout(() => abortController.abort(new Error('idle_timeout')), stallMs);
+    };
+    resetIdleTimer(false);
     let rawText = '';
     let thinkingChars = 0;
     let lastEmitAt = 0;
+    let lastFinishReason = null;
 
     try {
       const resp = await fetch(url, {
@@ -684,7 +771,11 @@ export async function executeGeminiGenerateStream(body, serverKey = '', sendEven
         } catch {
           return;
         }
-        const parts = chunkJson?.candidates?.[0]?.content?.parts;
+        const cand = chunkJson?.candidates?.[0];
+        if (cand?.finishReason) {
+          lastFinishReason = cand.finishReason;
+        }
+        const parts = cand?.content?.parts;
         if (!Array.isArray(parts)) return;
         for (const p of parts) {
           if (typeof p?.text !== 'string' || !p.text) continue;
@@ -709,6 +800,7 @@ export async function executeGeminiGenerateStream(body, serverKey = '', sendEven
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
+        resetIdleTimer(true);
         buffer += decoder.decode(value, { stream: true });
         const lines = buffer.split(/\r?\n/);
         buffer = lines.pop() ?? '';
@@ -718,6 +810,11 @@ export async function executeGeminiGenerateStream(body, serverKey = '', sendEven
       }
       if (buffer.trim()) {
         processSseLine(buffer);
+      }
+
+      const finishErr = formatFinishReasonError(lastFinishReason, currentModel);
+      if (finishErr) {
+        throw new Error(finishErr);
       }
 
       if (!rawText.trim()) {
@@ -730,18 +827,34 @@ export async function executeGeminiGenerateStream(body, serverKey = '', sendEven
       sendEvent('done', { ...parsedEnvelope, usedModel: currentModel });
       return { ...parsedEnvelope, usedModel: currentModel };
     } catch (err) {
+      if (externalSignal?.aborted) {
+        throw new Error('İstemci bağlantıyı kapattı.');
+      }
       const safeErr = redactSecret(
         err instanceof Error ? err.message : String(err),
         apiKey
       );
       lastError = safeErr;
-      // Only fallback if zero output text has been streamed yet
-      if (hasMore && rawText.length === 0 && !safeErr.includes('(400,') && !safeErr.includes('(401,') && !safeErr.includes('(403,')) {
+      // Only fallback if zero output text has been streamed yet and not a finishReason/auth/client error
+      const nonRetryableFinish =
+        safeErr.includes('maksimum token sınırına') || safeErr.includes('güvenlik filtresi');
+      if (
+        hasMore &&
+        rawText.length === 0 &&
+        !nonRetryableFinish &&
+        !safeErr.includes('(400,') &&
+        !safeErr.includes('(401,') &&
+        !safeErr.includes('(403,')
+      ) {
         continue;
       }
       throw new Error(safeErr);
     } finally {
-      clearTimeout(timer);
+      clearTimeout(overallTimer);
+      if (idleTimer) clearTimeout(idleTimer);
+      if (externalSignal) {
+        externalSignal.removeEventListener('abort', onExternalAbort);
+      }
     }
   }
 

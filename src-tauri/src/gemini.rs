@@ -26,7 +26,8 @@ Kesin Tasarım & Kalite Kuralları (anti-slop):
 - ZORUNLU GÖRSEL HİYERARŞİ: Temiz 2 tonlu yüzey hiyerarşisi (tuval → ince 1px kenarlı kart), tek ölçülü kurumsal vurgu rengi, güçlü tipografi kontrastı, tabular-nums sayılar, tıklanabilir detay çekmeceleri/modalları ve gerçekçi Türkçe kurumsal veriler kullan.
 - ZORUNLU MOBİL MİMARİ (<= 640px & Mobil POC): Kök düzen mutlaka height: 100dvh; display: flex; flex-direction: column; overflow: hidden; olmalı; içerik <main style="flex:1; overflow-y:auto;"> içinde akmalı ve alt navigasyon (<nav>) HER ZAMAN ekranın altında sabit ve görünür kalmalı (asla kaydırma altında kaybolmamalı!). İnce/gizli kaydırma çubuğu (scrollbar-width: thin) kullan.
   * Desktop sidebars <= 640px ekranlarda temiz üst başlık + yatay sekme çubuğu veya sabit alt navigasyona dönüşmelidir; tablolar overflow-x: auto sarmalayıcı içinde olmalı ve document.documentElement.scrollWidth <= window.innerWidth kuralı her zaman sağlanmalıdır.
-- ZORUNLU VERİ AYRIŞTIRMA: <script> bloğunun en başında tüm mock verileri window.__APP_DATA__ = { ... }; tek bir temiz nesne içinde topla ve UI'ı bu nesneden render et (böylece export sonrası gerçek API/SAP servisleriyle değiştirmek çok kolay olur!).
+- ZORUNLU VERİ AYRIŞTIRMA: <script> bloğunun en başında tüm mock verileri window.__APP_DATA__ = window.__APP_DATA__ || { ... }; tek bir temiz nesne içinde topla, tüm arayüzü bir render() fonksiyonu içinden bu nesneyi okuyarak çiz ve window.addEventListener('tasarlayantt:data', () => render()); dinleyicisini ekle (böylece export sonrası gerçek API/SAP verisi yüklendiğinde ekran anında güncellenir!).
+- GÜNCEL TARİH KURALI: Tüm mock tarih, dönem, fatura ve çeyrek verilerini (ör. son 30 gün, içinde bulunulan çeyrek/yıl) kullanıcı mesajında verilen güncel tarihe göre üret; asla eski yıllardan (ör. 2024) tarih uydurma.
 - Mevcut customHtmlOverlay üzerinde revizyon isteniyorsa tüm çalışan etkileşimleri koruyarak istenen değişikliği uygula."#;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -221,6 +222,17 @@ pub fn build_generate_payload(request: &GeminiBlueprintRequest) -> Value {
             "\n\nEkli referans görseller: {} adet ekran görüntüsü/eskiz/logo eklendi. Bunları renk paleti, düzen, görsel dil ve marka kimliği açısından referans alarak tasarımı oluştur.",
             valid_images.len()
         ));
+    }
+    let current_year = std::env::var("PITCHFORGE_CURRENT_DATE").unwrap_or_default();
+    if !current_year.trim().is_empty() {
+        prompt_text.push_str(&format!(
+            "\n\nBugünün tarihi: {}. Tüm mock tarih, dönem ve çeyrekleri bu tarihe göre güncel üret.",
+            current_year.trim()
+        ));
+    } else {
+        prompt_text.push_str(
+            "\n\nTüm mock tarih, dönem ve çeyrekleri güncel tarih (son 30 gün, içinde bulunulan çeyrek) ile uyumlu üret; asla eski yıl (ör. 2024) kullanma."
+        );
     }
     user_parts.push(json!({ "text": prompt_text }));
 
@@ -588,6 +600,32 @@ fn normalize_thinking_level(raw: Option<&str>) -> &'static str {
     }
 }
 
+fn max_output_tokens_for_thinking(thinking_level: &str) -> u32 {
+    if thinking_level == "HIGH" {
+        32768
+    } else {
+        16384
+    }
+}
+
+fn format_finish_reason_error(response_json: &Value, model: &str) -> Option<String> {
+    let reason = response_json
+        .get("candidates")
+        .and_then(Value::as_array)
+        .and_then(|c| c.first())
+        .and_then(|c| c.get("finishReason"))
+        .and_then(Value::as_str)?;
+    match reason.to_ascii_uppercase().as_str() {
+        "MAX_TOKENS" => Some(format!(
+            "Yanıt maksimum token sınırına ulaştı ({model}). Daha düşük kalite seviyesi veya daha kısa bir brif deneyin."
+        )),
+        "SAFETY" | "RECITATION" | "PROHIBITED_CONTENT" | "BLOCKLIST" => Some(format!(
+            "Gemini güvenlik filtresi yanıtı durdurdu ({reason}, {model})."
+        )),
+        _ => None,
+    }
+}
+
 fn prepare_model_payload(base_payload: &Value, current_model: &str, thinking_level: &str) -> Value {
     let mut model_payload = base_payload.clone();
     if let Some(gen_cfg) = model_payload
@@ -597,7 +635,14 @@ fn prepare_model_payload(base_payload: &Value, current_model: &str, thinking_lev
         if current_model.starts_with("gemini-4-") {
             gen_cfg.insert(
                 "thinkingConfig".to_string(),
-                json!({ "thinkingLevel": thinking_level }),
+                json!({
+                    "thinkingLevel": thinking_level,
+                    "includeThoughts": true
+                }),
+            );
+            gen_cfg.insert(
+                "maxOutputTokens".to_string(),
+                json!(max_output_tokens_for_thinking(thinking_level)),
             );
         } else {
             gen_cfg.remove("thinkingConfig");
@@ -712,6 +757,9 @@ pub async fn generate_blueprint(
 
     let response_json: Value = serde_json::from_str(&body_text)
         .map_err(|e| redact_secret(&format!("Gemini JSON yanıt hatası: {e}"), &api_key))?;
+    if let Some(finish_err) = format_finish_reason_error(&response_json, &used_model) {
+        return Err(finish_err);
+    }
     let raw_text = extract_candidate_text(&response_json)?;
     let mut parsed = parse_gemini_envelope(&raw_text, &request.current_blueprint_json)?;
     parsed.used_model = Some(used_model);
@@ -815,6 +863,10 @@ mod tests {
         assert_eq!(payload["generationConfig"]["maxOutputTokens"], 16384);
         let g4_payload = prepare_model_payload(&payload, "gemini-4-helium", "HIGH");
         assert_eq!(g4_payload["generationConfig"]["thinkingConfig"]["thinkingLevel"], "HIGH");
+        assert_eq!(g4_payload["generationConfig"]["thinkingConfig"]["includeThoughts"], true);
+        assert_eq!(g4_payload["generationConfig"]["maxOutputTokens"], 32768);
+        assert!(format_finish_reason_error(&json!({"candidates":[{"finishReason":"MAX_TOKENS"}]}), "gemini-4-helium").is_some());
+        assert!(format_finish_reason_error(&json!({"candidates":[{"finishReason":"STOP"}]}), "gemini-4-helium").is_none());
         let g3_payload = prepare_model_payload(&payload, "gemini-3.5-flash-lite", "HIGH");
         assert!(g3_payload["generationConfig"].get("thinkingConfig").is_none());
         assert_eq!(compute_attempt_timeout_secs(200, true, "HIGH"), 110);
