@@ -190,13 +190,13 @@ export function HeaderBar({
           )}
         </button>
 
-        {/* Minimal Geometric Brand Mark */}
+        {/* Brand Emblem Mark */}
         <div className="flex items-center gap-1.5 min-w-0 shrink">
-          <div className="h-5 w-5 shrink-0 rounded-[5px] bg-zinc-100 flex items-center justify-center">
-            <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true">
-              <path d="M1.5 2h9v2H7.2v6H4.8V4H1.5V2Z" fill="#09090b" />
-            </svg>
-          </div>
+          <img
+            src="./logo-mark.png"
+            alt="TasarlayaNTT"
+            className="h-6 w-6 shrink-0 rounded-[6px] object-cover ring-1 ring-sky-400/25"
+          />
           <span className="hidden md:inline text-[13px] font-semibold tracking-tight text-zinc-100 shrink-0">
             Tasarlaya<span className="text-zinc-400 font-medium">NTT</span>
           </span>
