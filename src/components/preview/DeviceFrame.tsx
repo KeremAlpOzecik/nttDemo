@@ -101,7 +101,7 @@ export const MobileFrame: React.FC<MobileFrameProps> = ({
       <div
         className={`relative flex flex-col overflow-hidden rounded-[44px] border-[7px] border-zinc-800 bg-[#09090b] shadow-2xl ring-1 ring-white/[0.1] ${
           scale === 'split'
-            ? 'h-[660px] max-h-full w-[320px] shrink-0'
+            ? 'h-[660px] max-h-full w-[320px] max-w-full shrink-0'
             : 'h-[810px] max-h-full w-[390px] max-w-full shrink-0'
         }`}
       >

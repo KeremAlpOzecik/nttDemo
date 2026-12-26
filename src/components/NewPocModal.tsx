@@ -159,7 +159,7 @@ export function NewPocModal({ open, onClose, onCreatePoc }: NewPocModalProps) {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-xs"
           onClick={onClose}
         >
           <motion.form
@@ -169,7 +169,7 @@ export function NewPocModal({ open, onClose, onCreatePoc }: NewPocModalProps) {
             exit={{ opacity: 0, scale: 0.98, y: 6 }}
             transition={{ duration: 0.16 }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-2xl max-h-[90vh] flex flex-col rounded-xl bg-[#111113] border border-white/[0.1] shadow-2xl shadow-black/80 overflow-hidden"
+            className="w-full max-w-2xl max-h-[92dvh] sm:max-h-[90vh] flex flex-col rounded-t-2xl sm:rounded-xl bg-[#111113] border border-white/[0.1] shadow-2xl shadow-black/80 overflow-hidden"
           >
             {/* Header */}
             <div className="shrink-0 px-5 py-3.5 border-b border-white/[0.08] flex items-center justify-between">

@@ -8,6 +8,7 @@ interface DesignPanelProps {
   overrides: DesignOverrides;
   onChange: (next: DesignOverrides) => void;
   onReset: () => void;
+  fullWidth?: boolean;
 }
 
 const SWATCHES = ['#0070f2', '#e20015', '#7c3aed', '#10b981', '#c88a4b', '#fafafa'];
@@ -25,37 +26,37 @@ const FONTS: Array<{ id: NonNullable<DesignOverrides['fontFamily']>; label: stri
   { id: 'mono', label: 'Mono' },
 ];
 
-export function DesignPanel({ open, onClose, overrides, onChange, onReset }: DesignPanelProps) {
+export function DesignPanel({
+  open,
+  onClose,
+  overrides,
+  onChange,
+  onReset,
+  fullWidth = false,
+}: DesignPanelProps) {
   const activeColor = overrides.primary || '#0070f2';
   const activeMode = overrides.themeMode || 'default';
   const activeRadius = overrides.radiusPx ?? 12;
   const activeFont = overrides.fontFamily || 'system';
 
-  return (
-    <AnimatePresence initial={false}>
-      {open && (
-        <motion.aside
-          initial={{ width: 0, opacity: 0 }}
-          animate={{ width: 256, opacity: 1 }}
-          exit={{ width: 0, opacity: 0 }}
-          transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-          className="shrink-0 h-full overflow-hidden bg-[#0b0b0e] border-l border-white/[0.08] flex flex-col"
-        >
-          <div className="w-[256px] h-full flex flex-col">
-            {/* Header */}
-            <div className="px-3.5 py-2.5 border-b border-white/[0.06] flex items-center justify-between">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-                Tasarım (Canlı)
-              </span>
-              <button
-                type="button"
-                onClick={onClose}
-                className="p-1 rounded-md text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.06] transition cursor-pointer"
-                title="Kapat"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
+  const panelBody = (
+    <div className={`${fullWidth ? 'w-full' : 'w-[256px]'} h-full flex flex-col`}>
+      {/* Header */}
+      <div className="px-3.5 py-2.5 border-b border-white/[0.06] flex items-center justify-between">
+        <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+          Tasarım (Canlı)
+        </span>
+        {!fullWidth && (
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1 rounded-md text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.06] transition cursor-pointer"
+            title="Kapat"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        )}
+      </div>
 
             <div className="flex-1 overflow-y-auto p-3.5 space-y-5">
               {/* Primary Color */}
@@ -183,18 +184,39 @@ export function DesignPanel({ open, onClose, overrides, onChange, onReset }: Des
               </div>
             </div>
 
-            {/* Reset Footer */}
-            <div className="p-3 border-t border-white/[0.06]">
-              <button
-                type="button"
-                onClick={onReset}
-                className="w-full h-8 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-xs font-medium text-zinc-300 hover:text-zinc-100 flex items-center justify-center gap-1.5 transition cursor-pointer"
-              >
-                <RotateCcw className="w-3 h-3" />
-                Sıfırla
-              </button>
-            </div>
-          </div>
+      {/* Reset Footer */}
+      <div className="p-3 border-t border-white/[0.06]">
+        <button
+          type="button"
+          onClick={onReset}
+          className="w-full h-9 md:h-8 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-xs font-medium text-zinc-300 hover:text-zinc-100 flex items-center justify-center gap-1.5 transition cursor-pointer"
+        >
+          <RotateCcw className="w-3 h-3" />
+          Sıfırla
+        </button>
+      </div>
+    </div>
+  );
+
+  if (fullWidth) {
+    return (
+      <aside className="w-full h-full overflow-hidden bg-[#0b0b0e] flex flex-col">
+        {panelBody}
+      </aside>
+    );
+  }
+
+  return (
+    <AnimatePresence initial={false}>
+      {open && (
+        <motion.aside
+          initial={{ width: 0, opacity: 0 }}
+          animate={{ width: 256, opacity: 1 }}
+          exit={{ width: 0, opacity: 0 }}
+          transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+          className="shrink-0 h-full overflow-hidden bg-[#0b0b0e] border-l border-white/[0.08] flex flex-col"
+        >
+          {panelBody}
         </motion.aside>
       )}
     </AnimatePresence>

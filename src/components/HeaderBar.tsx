@@ -207,7 +207,7 @@ export function HeaderBar({
             <button
               type="button"
               onClick={() => setPocMenuOpen((o) => !o)}
-              className="h-7 px-1.5 rounded-md hover:bg-white/[0.06] text-[12.5px] font-medium text-zinc-200 flex items-center gap-1 transition cursor-pointer min-w-0 max-w-full"
+              className="h-7 px-1.5 rounded-md hover:bg-white/[0.06] text-[12.5px] font-medium text-zinc-200 flex items-center gap-1 transition cursor-pointer min-w-0 max-w-[130px] sm:max-w-[180px] md:max-w-full"
               title="Proje değiştir veya yeni tasarım oluştur"
             >
               <span className="truncate">{clientName}</span>
@@ -221,7 +221,7 @@ export function HeaderBar({
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, y: 4, scale: 0.98 }}
                   transition={{ duration: 0.14 }}
-                  className="absolute left-0 top-full mt-1.5 w-72 rounded-xl bg-[#141417] border border-white/[0.1] shadow-2xl shadow-black/80 py-1.5 z-50"
+                  className="fixed sm:absolute left-2 right-2 sm:left-0 sm:right-auto top-13 sm:top-full sm:mt-1.5 sm:w-72 rounded-xl bg-[#141417] border border-white/[0.16] ring-1 ring-black/60 shadow-2xl shadow-black/90 py-1.5 z-50"
                 >
                   <div className="px-3 py-1 text-[10px] font-medium uppercase tracking-wider text-zinc-500">
                     Projeler
@@ -300,7 +300,7 @@ export function HeaderBar({
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: 4, scale: 0.98 }}
                 transition={{ duration: 0.14 }}
-                className="absolute left-0 top-full mt-1.5 w-60 rounded-lg bg-[#141417] border border-white/[0.1] shadow-2xl shadow-black/70 py-1 z-50"
+                className="fixed sm:absolute left-2 right-2 sm:left-0 sm:right-auto top-13 sm:top-full sm:mt-1.5 sm:w-60 rounded-lg bg-[#141417] border border-white/[0.16] ring-1 ring-black/60 shadow-2xl shadow-black/90 py-1 z-50"
               >
                 <div className="px-2.5 py-1 text-[10px] font-medium uppercase tracking-wider text-zinc-500">
                   Sürümler
@@ -342,8 +342,8 @@ export function HeaderBar({
         </div>
       </div>
 
-      {/* Center: Compact Segmented Toggle */}
-      <div className="shrink-0 flex items-center p-0.5 rounded-lg bg-[#141417] border border-white/[0.08]">
+      {/* Center: Compact Segmented Toggle (hidden on phone; mobile renders full-bleed) */}
+      <div className="hidden md:flex shrink-0 items-center p-0.5 rounded-lg bg-[#141417] border border-white/[0.08]">
         {VIEW_MODES.map((m) => {
           const active = viewMode === m.id;
           return (
@@ -400,7 +400,7 @@ export function HeaderBar({
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: 4, scale: 0.98 }}
                 transition={{ duration: 0.14 }}
-                className="absolute right-0 top-full mt-1.5 w-76 rounded-xl bg-[#141417] border border-white/[0.1] shadow-2xl shadow-black/80 p-3.5 z-50"
+                className="fixed sm:absolute left-2 right-2 sm:left-auto sm:right-0 top-13 sm:top-full sm:mt-1.5 sm:w-76 rounded-xl bg-[#141417] border border-white/[0.16] ring-1 ring-black/60 shadow-2xl shadow-black/90 p-3.5 z-50"
               >
                 <div className="flex items-center justify-between mb-2.5">
                   <div className="flex items-center gap-2">
@@ -516,8 +516,20 @@ export function HeaderBar({
                     </div>
                   )}
 
-                  <div className="pt-2 border-t border-white/[0.06] text-[10.5px] text-zinc-500 font-mono">
-                    veya .env → GEMINI_API_KEY=...
+                  <div className="pt-2 border-t border-white/[0.06] flex items-center justify-between gap-2 text-[10.5px]">
+                    <span className="text-zinc-500 font-mono truncate">
+                      veya .env → GEMINI_API_KEY=...
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setGeminiPopoverOpen(false);
+                        onOpenSettings();
+                      }}
+                      className="shrink-0 text-zinc-300 hover:text-white font-medium transition cursor-pointer"
+                    >
+                      Ayarlar →
+                    </button>
                   </div>
                 </div>
               </motion.div>
@@ -537,11 +549,11 @@ export function HeaderBar({
           <span className="hidden xl:inline">Parlat</span>
         </button>
 
-        {/* Live Design Panel Toggle */}
+        {/* Live Design Panel Toggle (desktop only; mobile uses bottom tab bar) */}
         <button
           type="button"
           onClick={onToggleDesignPanel}
-          className={`h-7 w-7 flex items-center justify-center rounded-md transition cursor-pointer ${
+          className={`hidden md:flex h-7 w-7 items-center justify-center rounded-md transition cursor-pointer ${
             designPanelOpen
               ? 'bg-white/[0.12] text-zinc-100'
               : 'text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06]'
@@ -551,11 +563,11 @@ export function HeaderBar({
           <SlidersHorizontal className="w-3.5 h-3.5" />
         </button>
 
-        {/* Live HTML Code Editor Toggle */}
+        {/* Live HTML Code Editor Toggle (desktop only) */}
         <button
           type="button"
           onClick={onToggleCode}
-          className={`h-7 w-7 flex items-center justify-center rounded-md transition cursor-pointer ${
+          className={`hidden md:flex h-7 w-7 items-center justify-center rounded-md transition cursor-pointer ${
             showCode
               ? 'bg-white/[0.12] text-zinc-100'
               : 'text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06]'
@@ -568,7 +580,7 @@ export function HeaderBar({
         <button
           type="button"
           onClick={onToggleFullscreen}
-          className="h-7 w-7 flex items-center justify-center rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] transition cursor-pointer"
+          className="hidden md:flex h-7 w-7 items-center justify-center rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] transition cursor-pointer"
           title="Sunum Modu"
         >
           {isFullscreen ? (
@@ -581,7 +593,7 @@ export function HeaderBar({
         <button
           type="button"
           onClick={onOpenSettings}
-          className="relative h-7 w-7 flex items-center justify-center rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] transition cursor-pointer"
+          className="relative hidden sm:flex h-7 w-7 items-center justify-center rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] transition cursor-pointer"
           title="Ayarlar"
         >
           <Settings className="w-3.5 h-3.5" />

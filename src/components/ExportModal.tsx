@@ -334,7 +334,7 @@ export function ExportModal({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-xs"
           onClick={onClose}
         >
           <motion.div
@@ -343,7 +343,7 @@ export function ExportModal({
             exit={{ opacity: 0, scale: 0.98, y: 6 }}
             transition={{ duration: 0.16 }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-5xl h-[88vh] rounded-xl bg-[#111113] border border-white/[0.1] shadow-2xl shadow-black/80 overflow-hidden flex flex-col"
+            className="w-full max-w-5xl h-[92dvh] sm:h-[88vh] pb-[env(safe-area-inset-bottom)] sm:pb-0 rounded-t-2xl sm:rounded-xl bg-[#111113] border border-white/[0.1] shadow-2xl shadow-black/80 overflow-hidden flex flex-col"
           >
             {/* Header */}
             <div className="shrink-0 px-5 py-3 border-b border-white/[0.08] flex items-center justify-between gap-3">
@@ -365,9 +365,9 @@ export function ExportModal({
             </div>
 
             {/* Multi-Stack Selector Strip */}
-            <div className="shrink-0 px-5 py-2.5 bg-[#0e0e10] border-b border-white/[0.08] flex flex-wrap items-center gap-x-5 gap-y-2">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="text-[10px] font-medium uppercase tracking-wider text-zinc-500 mr-1">
+            <div className="shrink-0 px-3 sm:px-5 py-2 sm:py-2.5 bg-[#0e0e10] border-b border-white/[0.08] flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-x-5 gap-y-2">
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                <span className="text-[10px] font-medium uppercase tracking-wider text-zinc-500 mr-1 shrink-0">
                   Frontend
                 </span>
                 {FRONTEND_STACKS.map((s) => (
@@ -375,7 +375,7 @@ export function ExportModal({
                     key={s.id}
                     type="button"
                     onClick={() => setFrontend(s.id)}
-                    className={`px-2 py-1 rounded-md text-[11px] font-medium transition cursor-pointer ${
+                    className={`shrink-0 px-2 py-1 rounded-md text-[11px] font-medium transition cursor-pointer ${
                       frontend === s.id
                         ? 'bg-white text-zinc-950'
                         : 'bg-white/[0.04] text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.08]'
@@ -386,8 +386,8 @@ export function ExportModal({
                 ))}
               </div>
 
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="text-[10px] font-medium uppercase tracking-wider text-zinc-500 mr-1">
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                <span className="text-[10px] font-medium uppercase tracking-wider text-zinc-500 mr-1 shrink-0">
                   Backend
                 </span>
                 {BACKEND_STACKS.map((s) => (
@@ -395,7 +395,7 @@ export function ExportModal({
                     key={s.id}
                     type="button"
                     onClick={() => setBackend(s.id)}
-                    className={`px-2 py-1 rounded-md text-[11px] font-medium transition cursor-pointer ${
+                    className={`shrink-0 px-2 py-1 rounded-md text-[11px] font-medium transition cursor-pointer ${
                       backend === s.id
                         ? 'bg-white text-zinc-950'
                         : 'bg-white/[0.04] text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.08]'
@@ -408,7 +408,7 @@ export function ExportModal({
             </div>
 
             {/* Custom AI Export Prompt Bar */}
-            <div className="shrink-0 px-5 py-2.5 bg-[#111113] border-b border-white/[0.08] flex flex-col gap-1.5">
+            <div className="shrink-0 px-3 sm:px-5 py-2 sm:py-2.5 bg-[#111113] border-b border-white/[0.08] flex flex-col gap-1.5">
               <div className="flex items-center gap-1.5 flex-wrap">
                 <button
                   type="button"
@@ -475,7 +475,7 @@ export function ExportModal({
             </div>
 
             {/* Target Controls */}
-            <div className="shrink-0 px-5 py-2.5 bg-[#0e0e10] border-b border-white/[0.08] grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end">
+            <div className="shrink-0 px-3 sm:px-5 py-2 sm:py-2.5 bg-[#0e0e10] border-b border-white/[0.08] grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end">
               {supportsDiskExport && (
                 <div className="md:col-span-5">
                   <label className="block text-[10px] text-zinc-500 mb-1">Hedef Klasör</label>
@@ -541,9 +541,29 @@ export function ExportModal({
               </div>
             )}
 
-            {/* File Tree + Code Viewer */}
-            <div className="flex-1 min-h-0 flex overflow-hidden mt-2.5 mx-5 mb-2.5 rounded-lg border border-white/[0.08] bg-[#09090b]">
-              <div className="w-60 shrink-0 border-r border-white/[0.08] bg-[#0e0e10] overflow-y-auto p-2 space-y-0.5">
+            {/* File Tree + Code Viewer (stacked dropdown on mobile, split on desktop) */}
+            <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden mt-2 mx-3 sm:mx-5 mb-2 rounded-lg border border-white/[0.08] bg-[#09090b]">
+              {/* Mobile compact file picker */}
+              <div className="md:hidden shrink-0 px-2.5 py-2 border-b border-white/[0.08] bg-[#0e0e10]">
+                <select
+                  value={selectedFile}
+                  onChange={(e) => setSelectedFile(e.target.value)}
+                  className="w-full h-8 px-2.5 rounded-md bg-[#09090b] border border-white/[0.1] text-xs font-mono text-zinc-200 focus:outline-none focus:border-white/30"
+                >
+                  {filePaths.map((p) => (
+                    <option key={p} value={p} className="bg-zinc-900">
+                      {p === 'INTEGRATION.md'
+                        ? `${p} (Handoff)`
+                        : p in aiFiles
+                          ? `${p} (AI)`
+                          : p}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Desktop file tree */}
+              <div className="hidden md:block w-60 shrink-0 border-r border-white/[0.08] bg-[#0e0e10] overflow-y-auto p-2 space-y-0.5">
                 {filePaths.map((path) => {
                   const active = path === selectedFile;
                   const isAi = path in aiFiles;
@@ -613,7 +633,7 @@ export function ExportModal({
             </div>
 
             {/* Quick Run Commands */}
-            <div className="shrink-0 px-5 pb-3.5 grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            <div className="hidden sm:grid shrink-0 px-3 sm:px-5 pb-3.5 grid-cols-1 md:grid-cols-2 gap-2.5">
               {[
                 {
                   id: 'dev',

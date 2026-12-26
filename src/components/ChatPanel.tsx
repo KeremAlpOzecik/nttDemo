@@ -123,7 +123,7 @@ export function ChatPanel({
 
   return (
     <section
-      className="flex flex-col h-full min-h-0 bg-[#111113] border-r border-white/[0.08] relative"
+      className="flex flex-col h-full min-h-0 bg-[#111113] md:border-r md:border-white/[0.08] relative"
       onDragOver={(e) => {
         e.preventDefault();
         if (!isDragging) setIsDragging(true);

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Eye, MessageSquare, SlidersHorizontal } from 'lucide-react';
 import type {
   AppBlueprint,
   ChatMessage,
@@ -124,6 +125,7 @@ export default function App() {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [designPanelOpen, setDesignPanelOpen] = useState(false);
+  const [mobileTab, setMobileTab] = useState<'preview' | 'chat' | 'design'>('preview');
   const [showCode, setShowCode] = useState(false);
   const [designOverrides, setDesignOverrides] = useState<DesignOverrides>(EMPTY_OVERRIDES);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -254,6 +256,12 @@ export default function App() {
 
   const activeBlueprint = activeVersion.blueprint;
   const isLiveGemini = Boolean(settings.geminiApiKey.trim() || hasServerKey);
+  const hasActiveOverrides = Boolean(
+    designOverrides.primary ||
+      (designOverrides.themeMode && designOverrides.themeMode !== 'default') ||
+      (designOverrides.radiusPx !== null && designOverrides.radiusPx !== undefined) ||
+      (designOverrides.fontFamily && designOverrides.fontFamily !== 'system')
+  );
 
   const persistProjectCloud = useCallback(
     async (project: ProjectSession) => {
@@ -303,6 +311,9 @@ export default function App() {
       if (ver?.blueprint.recommendedView) {
         setViewMode(ver.blueprint.recommendedView);
       }
+      if (typeof window !== 'undefined' && window.innerWidth < 768) {
+        setMobileTab('preview');
+      }
     },
     [projects]
   );
@@ -326,6 +337,9 @@ export default function App() {
       setDesignOverrides(EMPTY_OVERRIDES);
       if (cloned.recommendedView) {
         setViewMode(cloned.recommendedView);
+      }
+      if (typeof window !== 'undefined' && window.innerWidth < 768) {
+        setMobileTab('preview');
       }
       void persistProjectCloud(newProj);
     },
@@ -540,6 +554,9 @@ export default function App() {
         );
 
         void persistProjectCloud(nextProjectSnapshot);
+        if (typeof window !== 'undefined' && window.innerWidth < 768) {
+          setMobileTab('preview');
+        }
       } catch (err) {
         const errMsg = err instanceof Error ? err.message : 'Hata oluştu.';
         const errorBubble: ChatMessage = {
@@ -594,6 +611,9 @@ export default function App() {
       setActiveProjectId(newProject.id);
       setDesignOverrides(EMPTY_OVERRIDES);
       setViewMode(spec.recommendedView);
+      if (typeof window !== 'undefined' && window.innerWidth < 768) {
+        setMobileTab('preview');
+      }
       void persistProjectCloud(newProject);
 
       if (isLiveGemini) {
@@ -675,7 +695,7 @@ export default function App() {
   }, [activeBlueprint, activeProject, runRevisionForTarget]);
 
   return (
-    <div className="h-screen w-screen flex flex-col overflow-hidden bg-[#09090b] text-zinc-100">
+    <div className="h-[100dvh] w-full flex flex-col overflow-hidden overflow-x-hidden bg-[#09090b] text-zinc-100">
       <HeaderBar
         clientName={activeProject.clientName}
         projects={projects}
@@ -719,12 +739,17 @@ export default function App() {
             onOpenNewPoc={() => setNewPocOpen(true)}
             onCreateNewProject={handleCreateNewProject}
             onDeleteProject={handleDeleteProject}
+            onOpenSettings={() => setSettingsOpen(true)}
             presets={presets}
           />
         )}
 
         {!isFullscreen && (
-          <div className="w-[300px] lg:w-[332px] xl:w-[356px] shrink-0 h-full min-h-0 flex flex-col">
+          <div
+            className={`${
+              mobileTab === 'chat' ? 'flex w-full' : 'hidden'
+            } md:flex md:w-[300px] lg:w-[332px] xl:w-[356px] shrink-0 h-full min-h-0 flex-col`}
+          >
             <ChatPanel
               messages={activeProject.messages}
               versions={activeProject.versions}
@@ -739,7 +764,11 @@ export default function App() {
           </div>
         )}
 
-        <main className="flex-1 min-w-0 h-full min-h-0 relative stage-grid overflow-hidden flex flex-col">
+        <main
+          className={`${
+            mobileTab === 'preview' || isFullscreen ? 'flex' : 'hidden'
+          } md:flex flex-1 min-w-0 h-full min-h-0 relative stage-grid overflow-hidden flex-col`}
+        >
           <PreviewStage
             blueprint={activeBlueprint}
             viewMode={viewMode}
@@ -756,16 +785,89 @@ export default function App() {
           />
         </main>
 
+        {/* Mobile full-width Design tab (< md) */}
+        {!isFullscreen && mobileTab === 'design' && (
+          <div className="flex md:hidden flex-1 w-full h-full min-h-0 flex-col">
+            <DesignPanel
+              open
+              fullWidth
+              onClose={() => setMobileTab('preview')}
+              overrides={designOverrides}
+              onChange={setDesignOverrides}
+              onReset={() => setDesignOverrides(EMPTY_OVERRIDES)}
+            />
+          </div>
+        )}
+
+        {/* Desktop slide-over Design panel (>= md) */}
         {!isFullscreen && (
-          <DesignPanel
-            open={designPanelOpen}
-            onClose={() => setDesignPanelOpen(false)}
-            overrides={designOverrides}
-            onChange={setDesignOverrides}
-            onReset={() => setDesignOverrides(EMPTY_OVERRIDES)}
-          />
+          <div className="hidden md:flex shrink-0 h-full">
+            <DesignPanel
+              open={designPanelOpen}
+              onClose={() => setDesignPanelOpen(false)}
+              overrides={designOverrides}
+              onChange={setDesignOverrides}
+              onReset={() => setDesignOverrides(EMPTY_OVERRIDES)}
+            />
+          </div>
         )}
       </div>
+
+      {/* Mobile Bottom Tab Navigation (< md) */}
+      {!isFullscreen && (
+        <nav
+          aria-label="Mobil navigasyon"
+          className="md:hidden shrink-0 border-t border-white/[0.08] bg-[#0b0b0e] pb-[env(safe-area-inset-bottom)]"
+        >
+          <div className="h-[52px] grid grid-cols-3">
+            {[
+              { id: 'preview' as const, label: 'Önizleme', icon: Eye, dot: false, pulse: false },
+              {
+                id: 'chat' as const,
+                label: 'Sohbet',
+                icon: MessageSquare,
+                dot: isGenerating,
+                pulse: isGenerating,
+              },
+              {
+                id: 'design' as const,
+                label: 'Tasarım',
+                icon: SlidersHorizontal,
+                dot: hasActiveOverrides,
+                pulse: false,
+              },
+            ].map((tab) => {
+              const Icon = tab.icon;
+              const active = mobileTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setMobileTab(tab.id)}
+                  className={`relative flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium transition cursor-pointer ${
+                    active ? 'text-zinc-100' : 'text-zinc-500 hover:text-zinc-300'
+                  }`}
+                >
+                  <span className="relative">
+                    <Icon className="w-4 h-4" />
+                    {tab.dot && (
+                      <span
+                        className={`absolute -top-0.5 -right-1.5 w-1.5 h-1.5 rounded-full bg-emerald-400 ${
+                          tab.pulse ? 'animate-ping' : ''
+                        }`}
+                      />
+                    )}
+                  </span>
+                  <span>{tab.label}</span>
+                  {active && (
+                    <span className="absolute top-0 inset-x-8 h-[1.5px] rounded-full bg-zinc-100" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      )}
 
       <NewPocModal
         open={newPocOpen}

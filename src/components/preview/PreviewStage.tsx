@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { AlertTriangle, Check, Columns2, Loader2, Monitor, Smartphone, X } from 'lucide-react';
 import type { AppBlueprint, ViewMode } from '../../types/studio';
@@ -23,6 +23,15 @@ export interface PreviewStageProps {
   showCode?: boolean;
   onDirectHtmlChange?: (newHtml: string) => void;
   onAutoFixResponsive?: () => void;
+}
+
+function hashHtml(input: string): string {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return `${(h >>> 0).toString(36)}-${input.length}`;
 }
 
 export const PreviewStage: React.FC<PreviewStageProps> = ({
@@ -50,6 +59,18 @@ export const PreviewStage: React.FC<PreviewStageProps> = ({
   });
   const [draftHtml, setDraftHtml] = useState<string>(blueprint.customHtmlOverlay || '');
   const [codeApplied, setCodeApplied] = useState(false);
+  const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(max-width: 767px)').matches : false
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(max-width: 767px)');
+    const sync = () => setIsMobileViewport(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
 
   useEffect(() => {
     if (!blueprint.pages.some((p) => p.id === activePageId)) {
@@ -104,6 +125,10 @@ export const PreviewStage: React.FC<PreviewStageProps> = ({
 
   const hasSandboxHtml = Boolean(blueprint.customHtmlOverlay && blueprint.customHtmlOverlay.trim());
   const useSandbox = hasSandboxHtml && blueprint.renderMode !== 'blueprint';
+  const htmlKey = useMemo(
+    () => (blueprint.customHtmlOverlay ? hashHtml(blueprint.customHtmlOverlay) : 'empty'),
+    [blueprint.customHtmlOverlay]
+  );
 
   const isDark =
     designOverrides?.themeMode === 'dark'
@@ -118,7 +143,7 @@ export const PreviewStage: React.FC<PreviewStageProps> = ({
     if (useSandbox && blueprint.customHtmlOverlay) {
       return (
         <SandboxIframe
-          key={`sb-${mode}-${refreshSeed}`}
+          key={`sb-${mode}-${refreshSeed}-${htmlKey}`}
           html={blueprint.customHtmlOverlay}
           title={blueprint.appName}
           designOverrides={designOverrides}
@@ -194,7 +219,11 @@ export const PreviewStage: React.FC<PreviewStageProps> = ({
       )}
 
       {/* Clean Obsidian Stage or Live Code Editor */}
-      <div className="relative min-h-0 flex-1 overflow-hidden bg-[#09090b] p-3">
+      <div
+        className={`relative min-h-0 flex-1 overflow-hidden bg-[#09090b] ${
+          isMobileViewport && !showCode ? 'p-0' : 'p-3'
+        }`}
+      >
         {showCode ? (
           <div className="flex h-full w-full flex-col overflow-hidden rounded-xl border border-white/[0.08] bg-[#0e0e11]">
             <div className="flex h-10 shrink-0 items-center justify-between border-b border-white/[0.08] bg-[#111114] px-3.5">
@@ -238,6 +267,11 @@ export const PreviewStage: React.FC<PreviewStageProps> = ({
               placeholder="HTML5 + CSS3 + JS kodunu buraya yapıştırın veya düzenleyin..."
               className="min-h-0 flex-1 resize-none bg-[#0b0b0e] p-4 font-mono text-[12px] leading-relaxed text-zinc-200 outline-none placeholder:text-zinc-600"
             />
+          </div>
+        ) : isMobileViewport ? (
+          /* Real mobile phone viewport: full-bleed native preview, zero nested bezel */
+          <div className="relative z-10 h-full w-full overflow-hidden bg-[#09090b]">
+            {renderViewportContent('mobile')}
           </div>
         ) : (
           <div className="relative z-10 h-full w-full">
@@ -287,7 +321,11 @@ export const PreviewStage: React.FC<PreviewStageProps> = ({
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 8 }}
               onClick={onAutoFixResponsive}
-              className="absolute bottom-5 right-5 z-30 inline-flex items-center gap-2 rounded-full border border-amber-500/35 bg-[#16130d]/95 px-3.5 py-2 text-[11px] font-medium text-amber-200 shadow-2xl backdrop-blur-md transition-colors hover:border-amber-400/60 hover:bg-[#1f1a10]"
+              className={`absolute z-30 inline-flex items-center gap-1.5 rounded-full border border-amber-500/35 bg-[#16130d]/95 font-medium text-amber-200 shadow-2xl backdrop-blur-md transition-colors hover:border-amber-400/60 hover:bg-[#1f1a10] ${
+                isMobileViewport
+                  ? 'bottom-3 right-3 px-3 py-1.5 text-[11px]'
+                  : 'bottom-5 right-5 px-3.5 py-2 text-[11px]'
+              }`}
             >
               <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" />
               <span>Taşma algılandı · Mobil Uyumu Düzelt</span>
@@ -308,7 +346,9 @@ export const PreviewStage: React.FC<PreviewStageProps> = ({
                 initial={{ scale: 0.96, opacity: 0 }}
                 animate={{ scale: 1, opacity: 1 }}
                 exit={{ scale: 0.96, opacity: 0 }}
-                className="flex items-center gap-2.5 rounded-full border border-white/[0.12] bg-[#111113]/95 px-4 py-2 text-xs font-medium text-zinc-100 shadow-2xl"
+                className={`flex items-center gap-2.5 rounded-full border border-white/[0.12] bg-[#111113]/95 font-medium text-zinc-100 shadow-2xl ${
+                  isMobileViewport ? 'px-3.5 py-1.5 text-[11px]' : 'px-4 py-2 text-xs'
+                }`}
               >
                 <Loader2 className="h-3.5 w-3.5 animate-spin text-zinc-300" />
                 <span>POC güncelleniyor...</span>
