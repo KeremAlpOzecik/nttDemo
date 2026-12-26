@@ -201,17 +201,27 @@ export function ChatPanel({
                 })()}
 
                 {!isUser && linkedVersion && linkedVersion.versionNumber > 1 && (
-                  <button
-                    type="button"
-                    onClick={() => onSelectVersion(linkedVersion.id)}
-                    className={`mt-1.5 inline-flex items-center px-1.5 py-0.5 rounded text-[10.5px] font-mono tabular-nums border transition cursor-pointer ${
-                      isActiveVer
-                        ? 'bg-white/[0.1] text-zinc-100 border-white/[0.16]'
-                        : 'bg-transparent text-zinc-500 border-white/[0.08] hover:text-zinc-200 hover:border-white/[0.18]'
-                    }`}
-                  >
-                    v{linkedVersion.versionNumber}
-                  </button>
+                  <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() => onSelectVersion(linkedVersion.id)}
+                      className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10.5px] font-mono tabular-nums border transition cursor-pointer ${
+                        isActiveVer
+                          ? 'bg-white/[0.1] text-zinc-100 border-white/[0.16]'
+                          : 'bg-transparent text-zinc-500 border-white/[0.08] hover:text-zinc-200 hover:border-white/[0.18]'
+                      }`}
+                    >
+                      v{linkedVersion.versionNumber}
+                    </button>
+                    {msg.usedModel && (
+                      <span
+                        title={`Üreten model: ${msg.usedModel}`}
+                        className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono text-zinc-500 bg-white/[0.03] border border-white/[0.06]"
+                      >
+                        {msg.usedModel.replace(/^gemini-/, '')}
+                      </span>
+                    )}
+                  </div>
                 )}
               </div>
             </motion.div>

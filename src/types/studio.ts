@@ -181,6 +181,7 @@ export interface ChatMessage {
   transcript?: string;
   versionId?: string;
   changeTags?: string[];
+  usedModel?: string;
   isError?: boolean;
 }
 

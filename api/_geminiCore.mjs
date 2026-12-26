@@ -1093,15 +1093,16 @@ export async function executeGeminiExportFiles(body, serverKey = '') {
   const { text, usedModel } = await postGeminiWithFallback({
     apiKey,
     model,
+    thinkingLevel: 'MEDIUM',
     payload: {
       systemInstruction: { parts: [{ text: EXPORT_SYSTEM_INSTRUCTION_TR }] },
       contents: [{ role: 'user', parts: [{ text: userText }] }],
       generationConfig: {
         temperature: 0.35,
-        maxOutputTokens: 12288,
+        maxOutputTokens: 24576,
       },
     },
-    totalTimeoutMs: 50_000,
+    totalTimeoutMs: 180_000,
     errorPrefix: 'AI dışa aktarma hatası',
   });
 

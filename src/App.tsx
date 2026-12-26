@@ -505,6 +505,7 @@ export default function App() {
           createdAt: finishedAt,
           versionId: newVerId,
           changeTags: result.changeTags,
+          usedModel: result.usedModel,
         };
 
         const patchedMessages = baseMessages

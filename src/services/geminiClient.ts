@@ -35,6 +35,7 @@ export interface GenerateRevisionResult {
   changeTags: string[];
   blueprint: AppBlueprint;
   usedDemoEngine: boolean;
+  usedModel?: string;
 }
 
 export interface PresetCatalogEntry {
@@ -519,5 +520,6 @@ export async function generateBlueprintRevision(params: {
     changeTags: response.changeTags,
     blueprint: nextBlueprint,
     usedDemoEngine: false,
+    usedModel: response.usedModel,
   };
 }
