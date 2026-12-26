@@ -22,7 +22,7 @@ YANIT FORMATI (HTML'i ASLA JSON içine gömme):
 
 KURALLAR:
 1. ASLA dış CDN, Google Fonts, dış script, Tailwind CDN veya dış resim URL'i KULLANMA. System font stack, inline SVG ikonlar, saf CSS3 (:root --primary/--brand değişkenleri, tabular-nums) ve vanilla JS kullan.
-2. TAM RESPONSIVE ZORUNLULUĞU: Her ekran @media (max-width: 640px) ile 390px mobilde kusursuz çalışmalıdır. Masaüstü kenar çubukları <=640px'te üst/yatay sekme veya alt menüye dönüşmeli, çok sütunlu gridler tek sütun (veya 2 KPI) olmalı, tablolar overflow-x:auto içinde olmalı. scrollWidth <= innerWidth!
+2. TAM RESPONSIVE ZORUNLULUĞU: Her ekran @media (max-width: 640px) ile 390px mobilde kusursuz çalışmalıdır. html, body { height: 100%; margin: 0; } kullan (iframe içinde 100dvh/100vh KULLANMA — alt menüyü havada bırakır!); kök düzen height:100%; display:flex; flex-direction:column; <main style="flex:1; min-height:0; overflow-y:auto;"> olmalı. Masaüstü kenar çubukları <=640px'te üst/yatay sekme veya alt menüye dönüşmeli, çok sütunlu gridler tek sütun (veya 2 KPI) olmalı, tablolar overflow-x:auto içinde olmalı. scrollWidth <= innerWidth!
 3. Telefon çerçevesi zaten saat/pil gösterdiği için HTML içine ASLA sahte iOS status bar (09:41, 4G, pil) çizme.
 4. Referans görsel/ekran/logo eklendiyse renk paletini, düzeni ve marka hissini doğrudan ondan al.
 5. Mevcut prototip revize ediliyorsa çalışan sekmeleri, sepet/modal/drawer/imza/QR etkileşimlerini koru. Tüm metinler doğal Türkçe olsun, konsol hatası bırakma.

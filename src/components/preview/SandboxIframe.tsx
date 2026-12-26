@@ -23,7 +23,11 @@ interface SandboxIframeProps {
 const RESPONSIVE_GUARD_CSS = `<style id="tasarlayantt-guard">
 *, *::before, *::after { box-sizing: border-box; }
 html, body {
+  width: 100% !important;
+  height: 100% !important;
+  min-height: 100% !important;
   max-width: 100vw !important;
+  margin: 0;
   overflow-x: hidden !important;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -48,6 +52,20 @@ html, body {
     display: none !important;
     width: 0 !important;
     height: 0 !important;
+  }
+  body > div:first-of-type,
+  .app, .app-shell, .shell, .layout, .mobile-shell, #app {
+    min-height: 100% !important;
+  }
+  .bottom-nav, nav.bottom-nav, nav[class*="bottom"], [class*="tabbar"], [class*="tab-bar"] {
+    margin-top: auto;
+    width: 100% !important;
+    left: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+  }
+  table {
+    width: 100% !important;
   }
 }
 .tabular-nums { font-variant-numeric: tabular-nums; }
