@@ -5,6 +5,7 @@ import type {
   ChatMessage,
   ReferenceImage,
   ThemeTokens,
+  ThinkingLevel,
 } from '../types/studio';
 import { DEFAULT_GEMINI_MODEL, invokeGeminiGenerateBlueprint } from './tauriBridge';
 
@@ -430,11 +431,13 @@ export async function generateBlueprintRevision(params: {
   apiKey: string;
   hasServerKey?: boolean;
   model: string;
+  thinkingLevel?: ThinkingLevel;
   presets: PresetCatalogEntry[];
   audioBase64?: string;
   audioMimeType?: string;
   images?: ReferenceImage[];
   fromScratch?: boolean;
+  onProgress?: (statusText: string) => void;
 }): Promise<GenerateRevisionResult> {
   const {
     prompt,
@@ -443,11 +446,13 @@ export async function generateBlueprintRevision(params: {
     apiKey,
     hasServerKey = false,
     model,
+    thinkingLevel = 'MEDIUM',
     presets,
     audioBase64,
     audioMimeType,
     images,
     fromScratch = false,
+    onProgress,
   } = params;
 
   const isVoice = Boolean(audioBase64);
@@ -485,6 +490,7 @@ export async function generateBlueprintRevision(params: {
     {
       apiKey: apiKey.trim(),
       model: model || DEFAULT_GEMINI_MODEL,
+      thinkingLevel,
       prompt: prompt.trim(),
       currentBlueprintJson: JSON.stringify(blueprintForPrompt),
       history: fromScratch ? [] : mappedHistory,
@@ -496,7 +502,8 @@ export async function generateBlueprintRevision(params: {
         name: img.name,
       })),
     },
-    GEMINI_SYSTEM_PROMPT
+    GEMINI_SYSTEM_PROMPT,
+    onProgress
   );
 
   const nextBlueprint = validateAndMergeBlueprint(response.blueprintJson, currentBlueprint);

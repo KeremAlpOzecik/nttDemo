@@ -5,7 +5,7 @@ const GEMINI_API_BASE: &str = "https://generativelanguage.googleapis.com/v1beta/
 const DEFAULT_GEMINI_MODEL: &str = "gemini-4-neon";
 const FALLBACK_MODELS: &[&str] = &["gemini-4-helium", "gemini-3.5-flash-lite", "gemini-3.6-flash", "gemini-3.1-flash-lite"];
 
-const SYSTEM_INSTRUCTION_TR: &str = r#"Sen TasarlayaNTT'nin canlı müşteri sunumları için özel (bespoke) web ve mobil arayüzler üreten uzman AI Ürün Tasarımcısı ve Ön Yüz Mühendisisin.
+const SYSTEM_INSTRUCTION_TR: &str = r#"Sen TasarlayaNTT'nin canlı müşteri sunumları için özel (bespoke) web ve mobil arayüzler üreten Apple / Linear / Stripe / SAP Fiori Horizon seviyesinde Kıdemli Sanat Yönetmeni ve Ön Yüz Mühendisisin.
 Her türlü sektör için (e-ticaret, fintech, telekom, sağlık, SaaS, tüketici, kurumsal/SAP vb.) serbest ve özgün tasarım üretebilirsin. Kullanıcı referans görsel, ekran görüntüsü, eskiz veya logo eklediyse bunları renk paleti, tipografi, düzen ve marka kimliği için birebir referans al.
 Görevin: Kullanıcının Türkçe metin, sesli veya görsel talebini analiz edip mevcut prototipi güncellemek ve YALNIZCA aşağıdaki ayırıcılı (delimited) formatta yanıt vermektir. HTML kodunu ASLA JSON string içine kaçış karakterleriyle (escape) gömme!
 
@@ -17,16 +17,16 @@ Yanıt formatı (harfiyen uy):
 <html lang="tr">...eksiksiz, kendi kendine yeten interaktif HTML5+CSS3+JS...</html>
 <<<END>>>
 
-Kurallar:
+Kesin Tasarım & Kalite Kuralları (anti-slop):
 - <<<META>>> bloğu tek satır veya kompakt geçerli bir JSON nesnesi olmalı (recommendedView: "desktop" veya "mobile"; pocCategory: "sap-portal" | "field-mobile" | "consumer-mobile" | "custom"; sesli girdi varsa transcript alanına Türkçe metni yaz, yoksa null).
 - <<<HTML>>> ile <<<END>>> arasına doğrudan ham HTML5+CSS3+JS kodunu yaz (markdown kod bloğu ekleme).
-- KESİNLİKLE harici CDN, harici font, harici resim veya harici script (<script src=...>, <link href=...>) kullanma; sistem fontlarını, keskin inline SVG ikonlarını ve CSS :root tema değişkenlerini kullan.
-- ZORUNLU RESPONSIVE TASARIM: Üretilen HER uygulama (web portalı VE mobil uygulama) @media (max-width: 640px) ile %100 responsive olmalıdır:
-  * <= 640px ekranlarda geniş kenar çubukları (sidebar) mutlaka temiz bir üst başlık + yatay kaydırılabilir sekme çubuğuna veya sabit alt navigasyona dönüşmelidir; ASLA mobilde içeriğin yanında geniş bir yan sütun bırakma!
-  * Çok sütunlu gridler mobilde 1 sütuna (veya en fazla 2 kompakt KPI sütununa) inmelidir; tablolar overflow-x: auto sarmalayıcı içinde olmalı ve document.documentElement.scrollWidth <= window.innerWidth kuralı her zaman sağlanmalıdır.
-- SAHTE DURUM ÇUBUĞU YASAK: HTML içine asla sahte iOS durum çubuğu (09:41, 4G, pil ikonu vb.) çizme; telefon çerçevesinde zaten mevcuttur.
-- Tüm sekmeler, sepetler, çekmeceler, modallar, filtreler, <canvas> imza alanı, barkod tarama veya SVG QR akışları gerçekten çalışsın; gerçekçi Türkçe veri kullan.
-- Hız ve kalite için tek dosya HTML5+CSS3+JS kodunu temiz, modüler ve ~260 satırın altında tut (gereksiz ölü CSS yazma; <15 saniyede eksiksiz interaktif sekmeler, modallar, inline SVG ve akıcı animasyonlar üret).
+- KESİNLİKLE harici CDN, harici font, harici resim veya harici script (<script src=...>, <link href=...>) kullanma; sistem fontlarını, keskin inline SVG ikonlarını (stroke-width="1.75") ve CSS :root tema değişkenlerini kullan.
+- YASAK — SAHTE DURUM ÇUBUĞU: HTML içine ASLA sahte iOS durum çubuğu (09:41, 4G, 5G, %100, pil simgesi) çizme; telefon çerçevesi zaten gösteriyor!
+- YASAK — AI SLOP: Gökkuşağı gradyan çubuklar (mor→turuncu→yeşil), kaba neon çerçeveli dikey yığılmış kutular, dev çerçeveli düğmeler veya kalın gri kaydırma çubukları ASLA kullanma.
+- ZORUNLU GÖRSEL HİYERARŞİ: Temiz 2 tonlu yüzey hiyerarşisi (tuval → ince 1px kenarlı kart), tek ölçülü kurumsal vurgu rengi, güçlü tipografi kontrastı, tabular-nums sayılar, tıklanabilir detay çekmeceleri/modalları ve gerçekçi Türkçe kurumsal veriler kullan.
+- ZORUNLU MOBİL MİMARİ (<= 640px & Mobil POC): Kök düzen mutlaka height: 100dvh; display: flex; flex-direction: column; overflow: hidden; olmalı; içerik <main style="flex:1; overflow-y:auto;"> içinde akmalı ve alt navigasyon (<nav>) HER ZAMAN ekranın altında sabit ve görünür kalmalı (asla kaydırma altında kaybolmamalı!). İnce/gizli kaydırma çubuğu (scrollbar-width: thin) kullan.
+  * Desktop sidebars <= 640px ekranlarda temiz üst başlık + yatay sekme çubuğu veya sabit alt navigasyona dönüşmelidir; tablolar overflow-x: auto sarmalayıcı içinde olmalı ve document.documentElement.scrollWidth <= window.innerWidth kuralı her zaman sağlanmalıdır.
+- ZORUNLU VERİ AYRIŞTIRMA: <script> bloğunun en başında tüm mock verileri window.__APP_DATA__ = { ... }; tek bir temiz nesne içinde topla ve UI'ı bu nesneden render et (böylece export sonrası gerçek API/SAP servisleriyle değiştirmek çok kolay olur!).
 - Mevcut customHtmlOverlay üzerinde revizyon isteniyorsa tüm çalışan etkileşimleri koruyarak istenen değişikliği uygula."#;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -58,6 +58,8 @@ pub struct GeminiBlueprintRequest {
     pub audio_mime_type: Option<String>,
     #[serde(default)]
     pub images: Vec<GeminiImageInput>,
+    #[serde(default)]
+    pub thinking_level: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -578,14 +580,25 @@ fn build_http_client() -> Result<reqwest::Client, String> {
         .map_err(|e| format!("HTTP istemcisi oluşturulamadı: {e}"))
 }
 
-fn prepare_model_payload(base_payload: &Value, current_model: &str) -> Value {
+fn normalize_thinking_level(raw: Option<&str>) -> &'static str {
+    match raw.map(|s| s.trim().to_ascii_uppercase()).as_deref() {
+        Some("LOW") => "LOW",
+        Some("HIGH") => "HIGH",
+        _ => "MEDIUM",
+    }
+}
+
+fn prepare_model_payload(base_payload: &Value, current_model: &str, thinking_level: &str) -> Value {
     let mut model_payload = base_payload.clone();
     if let Some(gen_cfg) = model_payload
         .get_mut("generationConfig")
         .and_then(Value::as_object_mut)
     {
         if current_model.starts_with("gemini-4-") {
-            gen_cfg.insert("thinkingConfig".to_string(), json!({ "thinkingLevel": "LOW" }));
+            gen_cfg.insert(
+                "thinkingConfig".to_string(),
+                json!({ "thinkingLevel": thinking_level }),
+            );
         } else {
             gen_cfg.remove("thinkingConfig");
         }
@@ -593,11 +606,12 @@ fn prepare_model_payload(base_payload: &Value, current_model: &str) -> Value {
     model_payload
 }
 
-fn compute_attempt_timeout_secs(remaining_secs: u64, has_more: bool) -> u64 {
+fn compute_attempt_timeout_secs(remaining_secs: u64, has_more: bool, thinking_level: &str) -> u64 {
     if has_more {
-        remaining_secs.max(8).min(28)
+        let cap = if thinking_level == "HIGH" { 110 } else { 55 };
+        remaining_secs.max(8).min(cap)
     } else {
-        remaining_secs.max(10)
+        remaining_secs.max(15)
     }
 }
 
@@ -606,10 +620,11 @@ async fn post_gemini_with_fallback(
     api_key: &str,
     requested_model: &str,
     payload: &Value,
+    thinking_level: &str,
     error_prefix: &str,
 ) -> Result<(String, String), String> {
     let models = build_model_fallback_chain(requested_model)?;
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(50);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(260);
     let mut last_error: Option<String> = None;
 
     for (idx, current_model) in models.iter().enumerate() {
@@ -618,8 +633,8 @@ async fn post_gemini_with_fallback(
         let remaining_secs = deadline
             .saturating_duration_since(std::time::Instant::now())
             .as_secs();
-        let attempt_secs = compute_attempt_timeout_secs(remaining_secs, has_more);
-        let model_payload = prepare_model_payload(payload, current_model);
+        let attempt_secs = compute_attempt_timeout_secs(remaining_secs, has_more, thinking_level);
+        let model_payload = prepare_model_payload(payload, current_model, thinking_level);
         let resp = match client
             .post(&url)
             .header("x-goog-api-key", api_key)
@@ -681,6 +696,7 @@ pub async fn generate_blueprint(
     request: GeminiBlueprintRequest,
 ) -> Result<GeminiBlueprintResponse, String> {
     let api_key = resolve_api_key_from_env(&request.api_key)?;
+    let thinking_level = normalize_thinking_level(request.thinking_level.as_deref());
     let payload = build_generate_payload(&request);
     let client = build_http_client()?;
 
@@ -689,6 +705,7 @@ pub async fn generate_blueprint(
         &api_key,
         &request.model,
         &payload,
+        thinking_level,
         "Gemini API hatası",
     )
     .await?;
@@ -726,6 +743,7 @@ pub async fn check_connection(api_key: String, model: String) -> Result<String, 
         &api_key,
         &requested,
         &payload,
+        "LOW",
         "Bağlantı reddedildi",
     )
     .await?;
@@ -790,17 +808,19 @@ mod tests {
             audio_base64: None,
             audio_mime_type: None,
             images: vec![],
+            thinking_level: Some("MEDIUM".to_string()),
         };
         let payload = build_generate_payload(&text_req);
         assert!(payload["generationConfig"].get("responseMimeType").is_none());
         assert_eq!(payload["generationConfig"]["maxOutputTokens"], 16384);
-        let g4_payload = prepare_model_payload(&payload, "gemini-4-helium");
-        assert_eq!(g4_payload["generationConfig"]["thinkingConfig"]["thinkingLevel"], "LOW");
-        let g3_payload = prepare_model_payload(&payload, "gemini-3.5-flash-lite");
+        let g4_payload = prepare_model_payload(&payload, "gemini-4-helium", "HIGH");
+        assert_eq!(g4_payload["generationConfig"]["thinkingConfig"]["thinkingLevel"], "HIGH");
+        let g3_payload = prepare_model_payload(&payload, "gemini-3.5-flash-lite", "HIGH");
         assert!(g3_payload["generationConfig"].get("thinkingConfig").is_none());
-        assert_eq!(compute_attempt_timeout_secs(49, true), 28);
-        assert_eq!(compute_attempt_timeout_secs(18, false), 18);
-        assert_eq!(compute_attempt_timeout_secs(2, false), 10);
+        assert_eq!(compute_attempt_timeout_secs(200, true, "HIGH"), 110);
+        assert_eq!(compute_attempt_timeout_secs(200, true, "MEDIUM"), 55);
+        assert_eq!(compute_attempt_timeout_secs(18, false, "LOW"), 18);
+        assert_eq!(compute_attempt_timeout_secs(2, false, "LOW"), 15);
         let last_parts = payload["contents"]
             .as_array()
             .unwrap()

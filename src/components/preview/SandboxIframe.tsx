@@ -22,7 +22,24 @@ interface SandboxIframeProps {
 
 const RESPONSIVE_GUARD_CSS = `<style id="tasarlayantt-guard">
 *, *::before, *::after { box-sizing: border-box; }
-html, body { max-width: 100vw !important; overflow-x: hidden !important; }
+html, body {
+  max-width: 100vw !important;
+  overflow-x: hidden !important;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(128, 128, 128, 0.28) transparent;
+}
+*::-webkit-scrollbar { width: 4px; height: 4px; }
+*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-thumb {
+  background: rgba(128, 128, 128, 0.28);
+  border-radius: 999px;
+}
+*::-webkit-scrollbar-thumb:hover { background: rgba(128, 128, 128, 0.48); }
+.tabular-nums { font-variant-numeric: tabular-nums; }
 img, svg, canvas, video { max-width: 100%; }
 table { max-width: 100%; }
 @media (max-width: 540px) {
@@ -67,6 +84,28 @@ const RUNTIME_SCRIPT = `<style id="tasarlayantt-live-overrides"></style>
   function reportError(msg) {
     try {
       window.parent.postMessage({ source: 'pitchforge-sandbox', type: 'error', message: String(msg || 'Bilinmeyen sandbox hatası') }, '*');
+    } catch (_) {}
+  }
+
+  function hideFakeStatusBar() {
+    if (window.innerWidth > 460) return;
+    try {
+      var candidates = document.querySelectorAll('header, div, section, nav');
+      for (var i = 0; i < Math.min(candidates.length, 40); i++) {
+        var el = candidates[i];
+        if (!el || el.dataset.tasarlayanttChecked) continue;
+        var rect = el.getBoundingClientRect();
+        if (rect.top > 12 || rect.height <= 0 || rect.height > 40) continue;
+        var txt = (el.textContent || '').trim();
+        if (txt.length > 60) continue;
+        var hasTime = /\\b0?9:41\\b/.test(txt);
+        var hasSignalOrBat = /\\b(4G|5G|LTE|100%|99%|98%|95%)\\b/i.test(txt);
+        if (hasTime && hasSignalOrBat) {
+          el.style.setProperty('display', 'none', 'important');
+          el.dataset.tasarlayanttHiddenBar = '1';
+        }
+        el.dataset.tasarlayanttChecked = '1';
+      }
     } catch (_) {}
   }
 
@@ -123,6 +162,7 @@ const RUNTIME_SCRIPT = `<style id="tasarlayantt-live-overrides"></style>
   }
 
   function runLayoutAudit() {
+    hideFakeStatusBar();
     try {
       var overflow = Math.max(0, Math.round(document.documentElement.scrollWidth - window.innerWidth));
       window.parent.postMessage({
@@ -142,9 +182,16 @@ const RUNTIME_SCRIPT = `<style id="tasarlayantt-live-overrides"></style>
     reportError(reason && reason.message ? reason.message : String(reason || 'Unhandled promise rejection'));
   });
   window.addEventListener('message', function(e) {
-    if (e.data && e.data.type === 'tasarlayantt-style-override') {
+    if (!e.data || typeof e.data !== 'object') return;
+    if (e.data.type === 'tasarlayantt-style-override') {
       applyOverrides(e.data.overrides);
       setTimeout(runLayoutAudit, 80);
+    }
+    if (e.data.type === 'tasarlayantt-hydrate-data') {
+      window.__APP_DATA__ = e.data.payload;
+      try {
+        window.dispatchEvent(new CustomEvent('tasarlayantt:data', { detail: e.data.payload }));
+      } catch (_) {}
     }
   });
 
@@ -153,8 +200,8 @@ const RUNTIME_SCRIPT = `<style id="tasarlayantt-live-overrides"></style>
     clearTimeout(auditTimer);
     auditTimer = setTimeout(runLayoutAudit, delay);
   }
-  document.addEventListener('DOMContentLoaded', function() { scheduleAudit(350); });
-  window.addEventListener('load', function() { scheduleAudit(350); });
+  document.addEventListener('DOMContentLoaded', function() { hideFakeStatusBar(); scheduleAudit(350); });
+  window.addEventListener('load', function() { hideFakeStatusBar(); scheduleAudit(350); });
   window.addEventListener('resize', function() { scheduleAudit(150); });
 })();
 </script>`;
@@ -186,7 +233,6 @@ export const SandboxIframe: React.FC<SandboxIframeProps> = ({
     return `<!DOCTYPE html><html lang="tr"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" />${injection}<style>html,body{height:100%;margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif;}</style></head><body>${trimmed}</body></html>`;
   }, [html]);
 
-  // Listen for runtime errors and layout overflow audits from this exact iframe
   useEffect(() => {
     if (!onError && !onLayoutAudit) return;
     const handler = (event: MessageEvent) => {
@@ -207,7 +253,6 @@ export const SandboxIframe: React.FC<SandboxIframeProps> = ({
     return () => window.removeEventListener('message', handler);
   }, [onError, onLayoutAudit]);
 
-  // Push 0-ms live style overrides whenever they change
   useEffect(() => {
     const win = iframeRef.current?.contentWindow;
     if (!win) return;

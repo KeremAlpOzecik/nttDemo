@@ -1,5 +1,7 @@
 export type ViewMode = 'desktop' | 'mobile' | 'split';
 
+export type ThinkingLevel = 'LOW' | 'MEDIUM' | 'HIGH';
+
 export interface ReferenceImage {
   id: string;
   name: string;
@@ -27,6 +29,7 @@ export interface FirebaseConfig {
 export interface StudioSettings {
   geminiApiKey: string;
   geminiModel: string;
+  thinkingLevel?: ThinkingLevel;
   firebaseConfig: FirebaseConfig | null;
   defaultExportDir: string;
   companyName: string;

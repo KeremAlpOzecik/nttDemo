@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Check, Eye, EyeOff, Loader2, Trash2, X, AlertCircle } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
-import type { FirebaseConfig, StudioSettings } from '../types/studio';
+import type { FirebaseConfig, StudioSettings, ThinkingLevel } from '../types/studio';
 import { DEFAULT_GEMINI_MODEL, invokeCheckGeminiConnection } from '../services/tauriBridge';
 import { parseFirebaseConfigInput } from '../services/firebaseService';
 
@@ -24,6 +24,12 @@ const GEMINI_MODELS = [
   { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash Lite' },
 ];
 
+const THINKING_LEVELS: Array<{ id: ThinkingLevel; label: string }> = [
+  { id: 'LOW', label: 'Hızlı' },
+  { id: 'MEDIUM', label: 'Dengeli' },
+  { id: 'HIGH', label: 'Yüksek' },
+];
+
 export function SettingsModal({
   open,
   onClose,
@@ -37,6 +43,9 @@ export function SettingsModal({
 
   const [geminiApiKey, setGeminiApiKey] = useState(settings.geminiApiKey);
   const [geminiModel, setGeminiModel] = useState(settings.geminiModel || DEFAULT_GEMINI_MODEL);
+  const [thinkingLevel, setThinkingLevel] = useState<ThinkingLevel>(
+    settings.thinkingLevel || 'MEDIUM'
+  );
   const [defaultExportDir, setDefaultExportDir] = useState(settings.defaultExportDir);
   const [companyName, setCompanyName] = useState(settings.companyName);
 
@@ -51,6 +60,7 @@ export function SettingsModal({
     if (open) {
       setGeminiApiKey(settings.geminiApiKey);
       setGeminiModel(settings.geminiModel || DEFAULT_GEMINI_MODEL);
+      setThinkingLevel(settings.thinkingLevel || 'MEDIUM');
       setDefaultExportDir(settings.defaultExportDir);
       setCompanyName(settings.companyName);
       setFirebaseConfig(settings.firebaseConfig);
@@ -115,6 +125,7 @@ export function SettingsModal({
     onSaveSettings({
       geminiApiKey: geminiApiKey.trim(),
       geminiModel: geminiModel || DEFAULT_GEMINI_MODEL,
+      thinkingLevel,
       firebaseConfig: finalFirebase,
       defaultExportDir: defaultExportDir.trim() || 'C:\\PitchForgeExports',
       companyName: companyName.trim() || 'PitchForge Studio',
@@ -220,6 +231,31 @@ export function SettingsModal({
                     </select>
                   </div>
 
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-300 mb-1.5">
+                      Kalite / Düşünme
+                    </label>
+                    <div className="grid grid-cols-3 gap-1.5 p-1 rounded-lg bg-[#09090b] border border-white/[0.1]">
+                      {THINKING_LEVELS.map((lvl) => {
+                        const active = thinkingLevel === lvl.id;
+                        return (
+                          <button
+                            key={lvl.id}
+                            type="button"
+                            onClick={() => setThinkingLevel(lvl.id)}
+                            className={`py-1.5 rounded-md text-xs font-medium transition cursor-pointer ${
+                              active
+                                ? 'bg-white/[0.12] text-zinc-100'
+                                : 'text-zinc-500 hover:text-zinc-300'
+                            }`}
+                          >
+                            {lvl.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
                   <div className="flex items-center gap-3">
                     <button
                       type="button"
@@ -293,6 +329,31 @@ export function SettingsModal({
                       <span>{firebaseError}</span>
                     </div>
                   )}
+
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-300 mb-1.5">
+                      Kalite / Düşünme
+                    </label>
+                    <div className="grid grid-cols-3 gap-1.5 p-1 rounded-lg bg-[#09090b] border border-white/[0.1]">
+                      {THINKING_LEVELS.map((lvl) => {
+                        const active = thinkingLevel === lvl.id;
+                        return (
+                          <button
+                            key={lvl.id}
+                            type="button"
+                            onClick={() => setThinkingLevel(lvl.id)}
+                            className={`py-1.5 rounded-md text-xs font-medium transition cursor-pointer ${
+                              active
+                                ? 'bg-white/[0.12] text-zinc-100'
+                                : 'text-zinc-500 hover:text-zinc-300'
+                            }`}
+                          >
+                            {lvl.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
 
                   <div className="flex items-center gap-3">
                     <button

@@ -12,13 +12,21 @@ import {
   executeGeminiCheck,
   executeGeminiExportFiles,
   executeGeminiGenerate,
+  executeGeminiGenerateStream,
   extractHistoryText,
   extractJsonObject,
   getEnvGeminiKey,
   isRetryableStatus,
+  normalizeThinkingLevel,
 } from '../api/_geminiCore.mjs';
 
-export { buildModelFallbackChain, extractHistoryText, extractJsonObject, isRetryableStatus };
+export {
+  buildModelFallbackChain,
+  extractHistoryText,
+  extractJsonObject,
+  isRetryableStatus,
+  normalizeThinkingLevel,
+};
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -490,6 +498,42 @@ export function createBridgeServer({
           const body = await readJsonBody(req);
           const result = await handleCheckGemini(body, envFile);
           sendJson(res, 200, result, corsHeaders);
+          return;
+        }
+
+        if (method === 'POST' && pathname === '/api/gemini-stream') {
+          const body = await readJsonBody(req);
+          res.writeHead(200, {
+            'Content-Type': 'text/event-stream; charset=utf-8',
+            'Cache-Control': 'no-cache, no-transform',
+            'Connection': 'keep-alive',
+            'X-Accel-Buffering': 'no',
+            'X-Content-Type-Options': 'nosniff',
+            'Referrer-Policy': 'no-referrer',
+            ...corsHeaders,
+          });
+          res.flushHeaders?.();
+          let closed = false;
+          req.on('close', () => {
+            closed = true;
+          });
+          const writeRaw = (chunk) => {
+            if (!closed && !res.writableEnded) {
+              res.write(chunk);
+            }
+          };
+          const sendEvent = (event, data) => {
+            writeRaw(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+          };
+          const keepalive = setInterval(() => writeRaw(': keepalive\n\n'), 8000);
+          try {
+            await executeGeminiGenerateStream(body, resolveServerGeminiKey(envFile), sendEvent);
+          } catch (err) {
+            sendEvent('error', { error: err instanceof Error ? err.message : String(err) });
+          } finally {
+            clearInterval(keepalive);
+            if (!res.writableEnded) res.end();
+          }
           return;
         }
 

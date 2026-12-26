@@ -180,10 +180,24 @@ export function ExportModal({
 
   const filePaths = useMemo(() => {
     const aiSet = new Set(Object.keys(aiFiles));
+    const handoffPriority = [
+      'INTEGRATION.md',
+      'src/App.tsx',
+      'frontend/src/App.tsx',
+      'src/services/dataService.ts',
+      'frontend/src/services/dataService.ts',
+      'src/services/sapODataAdapter.ts',
+      'frontend/src/services/sapODataAdapter.ts',
+    ];
     return Object.keys(mergedFiles).sort((a, b) => {
       const aAi = aiSet.has(a);
       const bAi = aiSet.has(b);
       if (aAi !== bAi) return aAi ? -1 : 1;
+      const aP = handoffPriority.indexOf(a);
+      const bP = handoffPriority.indexOf(b);
+      if (aP !== -1 && bP !== -1) return aP - bP;
+      if (aP !== -1) return -1;
+      if (bP !== -1) return 1;
       const aDot = a.startsWith('.');
       const bDot = b.startsWith('.');
       if (aDot !== bDot) return aDot ? 1 : -1;
@@ -395,6 +409,30 @@ export function ExportModal({
 
             {/* Custom AI Export Prompt Bar */}
             <div className="shrink-0 px-5 py-2.5 bg-[#111113] border-b border-white/[0.08] flex flex-col gap-1.5">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCustomPrompt(
+                      "Prototip HTML'ini seçili frontend framework'ünde temiz, modüler native bileşenlere ayır ve src/services/dataService.ts üzerinden veri okuyacak şekilde bağla; INTEGRATION.md dosyasını güncelle."
+                    )
+                  }
+                  className="px-2 py-0.5 rounded-md bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-[10.5px] text-zinc-400 hover:text-zinc-200 transition cursor-pointer"
+                >
+                  Native Bileşenlere Ayır
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCustomPrompt(
+                      'Backend tarafına OAuth2/JWT güvenlik filtresi, OpenAPI Swagger ve SAP OData/BAPI servis katmanı ekle; INTEGRATION.md entegrasyon adımlarını güncelle.'
+                    )
+                  }
+                  className="px-2 py-0.5 rounded-md bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-[10.5px] text-zinc-400 hover:text-zinc-200 transition cursor-pointer"
+                >
+                  SAP BAPI + JWT Servisleri
+                </button>
+              </div>
               <div className="flex items-center gap-2">
                 <input
                   type="text"
@@ -509,6 +547,7 @@ export function ExportModal({
                 {filePaths.map((path) => {
                   const active = path === selectedFile;
                   const isAi = path in aiFiles;
+                  const isHandoff = path === 'INTEGRATION.md';
                   return (
                     <button
                       key={path}
@@ -524,11 +563,15 @@ export function ExportModal({
                         <FileCode2 className="w-3.5 h-3.5 shrink-0 opacity-70" />
                         <span className="truncate">{path}</span>
                       </span>
-                      {isAi && (
+                      {isAi ? (
                         <span className="text-[9px] px-1 rounded bg-emerald-500/20 text-emerald-300 shrink-0">
                           AI
                         </span>
-                      )}
+                      ) : isHandoff ? (
+                        <span className="text-[9px] px-1 rounded bg-white/[0.1] text-zinc-200 shrink-0">
+                          Handoff
+                        </span>
+                      ) : null}
                     </button>
                   );
                 })}

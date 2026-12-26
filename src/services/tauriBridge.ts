@@ -14,6 +14,7 @@ export interface GeminiImagePayload {
 export interface GeminiBlueprintRequest {
   apiKey: string;
   model: string;
+  thinkingLevel?: 'LOW' | 'MEDIUM' | 'HIGH';
   prompt: string;
   currentBlueprintJson: string;
   history: GeminiHistoryEntry[];
@@ -474,18 +475,153 @@ function parseGeminiEnvelope(
   }
 }
 
+function formatServerErrorPayload(errData: unknown, fallback: string): string {
+  if (!errData || typeof errData !== 'object') return fallback;
+  const obj = errData as {
+    error?: string | { message?: string; code?: string };
+    message?: string;
+  };
+  if (typeof obj.error === 'string' && obj.error.trim()) return obj.error.trim();
+  if (
+    obj.error &&
+    typeof obj.error === 'object' &&
+    typeof obj.error.message === 'string' &&
+    obj.error.message.trim()
+  ) {
+    return obj.error.message.trim();
+  }
+  if (typeof obj.message === 'string' && obj.message.trim()) return obj.message.trim();
+  return fallback;
+}
+
+async function consumeGeminiSseStream(
+  payload: Record<string, unknown>,
+  onProgress?: (statusText: string) => void
+): Promise<GeminiBlueprintResponse | null> {
+  const res = await fetch('/api/gemini-stream', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'text/event-stream',
+    },
+    body: JSON.stringify(payload),
+  });
+
+  if (res.status === 404) {
+    return null;
+  }
+
+  if (!res.ok) {
+    let message = `Sunucu hatası (${res.status})`;
+    try {
+      const errData = (await res.json()) as unknown;
+      message = formatServerErrorPayload(errData, message);
+    } catch {
+      const text = await res.text().catch(() => '');
+      if (text.trim()) message = text.slice(0, 220);
+    }
+    throw new Error(message);
+  }
+
+  if (!res.body) {
+    return null;
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder('utf-8');
+  let buffer = '';
+  let resolvedDone: GeminiBlueprintResponse | null = null;
+  let streamError: string | null = null;
+
+  const processEventBlock = (block: string) => {
+    const lines = block.split(/\r?\n/);
+    let eventName = 'message';
+    const dataLines: string[] = [];
+
+    for (const line of lines) {
+      if (!line || line.startsWith(':')) continue;
+      if (line.startsWith('event:')) {
+        eventName = line.slice(6).trim();
+      } else if (line.startsWith('data:')) {
+        dataLines.push(line.slice(5).trimStart());
+      }
+    }
+
+    if (dataLines.length === 0) return;
+    const rawData = dataLines.join('\n');
+    let parsed: Record<string, unknown>;
+    try {
+      parsed = JSON.parse(rawData) as Record<string, unknown>;
+    } catch {
+      if (eventName === 'error') streamError = rawData.slice(0, 220);
+      return;
+    }
+
+    if (eventName === 'status') {
+      const model = typeof parsed.model === 'string' ? parsed.model : 'Gemini';
+      onProgress?.(`${model} bağlanıyor...`);
+    } else if (eventName === 'progress') {
+      const model = typeof parsed.model === 'string' ? parsed.model : 'Gemini';
+      const thinking = Boolean(parsed.thinking);
+      const chars = typeof parsed.chars === 'number' ? parsed.chars : 0;
+      if (thinking) {
+        onProgress?.(`Düşünüyor (${model})...`);
+      } else {
+        onProgress?.(`Kod yazılıyor · ${(chars / 1024).toFixed(1)} KB`);
+      }
+    } else if (eventName === 'done') {
+      resolvedDone = parsed as unknown as GeminiBlueprintResponse;
+    } else if (eventName === 'error') {
+      streamError = formatServerErrorPayload(parsed, 'Akış sırasında bir hata oluştu.');
+    }
+  };
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+
+    let sepIdx: number;
+    while ((sepIdx = buffer.search(/\r?\n\r?\n/)) >= 0) {
+      const rawSep = buffer.slice(sepIdx).match(/^\r?\n\r?\n/)?.[0] ?? '\n\n';
+      const block = buffer.slice(0, sepIdx);
+      buffer = buffer.slice(sepIdx + rawSep.length);
+      if (block.trim()) processEventBlock(block);
+    }
+  }
+
+  buffer += decoder.decode();
+  if (buffer.trim()) {
+    processEventBlock(buffer);
+  }
+
+  if (streamError) {
+    throw new Error(streamError);
+  }
+
+  if (!resolvedDone) {
+    throw new Error('Akış beklenmedik şekilde sonlandı. Tekrar deneyin.');
+  }
+
+  return resolvedDone;
+}
+
 export async function invokeGeminiGenerateBlueprint(
   request: GeminiBlueprintRequest,
-  systemInstruction: string
+  systemInstruction: string,
+  onProgress?: (statusText: string) => void
 ): Promise<GeminiBlueprintResponse> {
   const mode = await detectRuntimeMode();
+  const thinkingLevel = request.thinkingLevel || 'MEDIUM';
 
   if (mode === 'tauri') {
+    onProgress?.(`${request.model || DEFAULT_GEMINI_MODEL} çalışıyor...`);
     try {
       return await tauriInvoke<GeminiBlueprintResponse>('gemini_generate_blueprint', {
         request: {
           ...request,
           model: request.model || DEFAULT_GEMINI_MODEL,
+          thinkingLevel,
         },
       });
     } catch (err) {
@@ -495,12 +631,19 @@ export async function invokeGeminiGenerateBlueprint(
 
   const status = await invokeGetGeminiStatus();
   if (mode === 'local-bridge' || (status.available && (status.hasServerKey || request.apiKey.trim()))) {
+    const serverPayload = {
+      ...request,
+      model: request.model || DEFAULT_GEMINI_MODEL,
+      thinkingLevel,
+    };
+    const streamed = await consumeGeminiSseStream(serverPayload, onProgress);
+    if (streamed) {
+      return streamed;
+    }
+    onProgress?.(`${serverPayload.model} yanıt bekleniyor...`);
     return bridgeJson<GeminiBlueprintResponse>('/api/gemini', {
       method: 'POST',
-      body: JSON.stringify({
-        ...request,
-        model: request.model || DEFAULT_GEMINI_MODEL,
-      }),
+      body: JSON.stringify(serverPayload),
     });
   }
 
@@ -567,8 +710,9 @@ export async function invokeGeminiGenerateBlueprint(
       maxOutputTokens: 16384,
     };
     if (model.startsWith('gemini-4-')) {
-      generationConfig.thinkingConfig = { thinkingLevel: 'LOW' };
+      generationConfig.thinkingConfig = { thinkingLevel };
     }
+    onProgress?.(`${model} bağlanıyor...`);
 
     const res = await fetch(endpoint, {
       method: 'POST',

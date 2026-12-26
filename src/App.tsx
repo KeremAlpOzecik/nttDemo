@@ -7,6 +7,7 @@ import type {
   ReferenceImage,
   RevisionVersion,
   StudioSettings,
+  ThinkingLevel,
   ViewMode,
 } from './types/studio';
 import { PreviewStage } from './components/preview/PreviewStage';
@@ -48,6 +49,7 @@ const STORAGE_SETTINGS_KEY = 'settings_v1';
 const DEFAULT_SETTINGS: StudioSettings = {
   geminiApiKey: '',
   geminiModel: DEFAULT_GEMINI_MODEL,
+  thinkingLevel: 'MEDIUM',
   firebaseConfig: null,
   defaultExportDir: 'C:\\PitchForgeExports',
   companyName: 'TasarlayaNTT',
@@ -128,6 +130,7 @@ export default function App() {
   const [exportOpen, setExportOpen] = useState(false);
   const [newPocOpen, setNewPocOpen] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [generatingStatus, setGeneratingStatus] = useState('');
   const [firebaseStatus, setFirebaseStatus] = useState<'connected' | 'local' | 'syncing'>('local');
   const hydratedRef = useRef(false);
 
@@ -278,13 +281,16 @@ export default function App() {
     [activeProject]
   );
 
-  const handleUpdateGemini = useCallback((geminiApiKey: string, geminiModel: string) => {
-    setSettings((prev) => {
-      const next = { ...prev, geminiApiKey, geminiModel };
-      void invokeSaveStudioData(STORAGE_SETTINGS_KEY, JSON.stringify(next));
-      return next;
-    });
-  }, []);
+  const handleUpdateGemini = useCallback(
+    (geminiApiKey: string, geminiModel: string, thinkingLevel: ThinkingLevel) => {
+      setSettings((prev) => {
+        const next = { ...prev, geminiApiKey, geminiModel, thinkingLevel };
+        void invokeSaveStudioData(STORAGE_SETTINGS_KEY, JSON.stringify(next));
+        return next;
+      });
+    },
+    []
+  );
 
   const handleSelectProject = useCallback(
     (id: string) => {
@@ -417,6 +423,7 @@ export default function App() {
       );
 
       setIsGenerating(true);
+      setGeneratingStatus(`${settings.geminiModel || DEFAULT_GEMINI_MODEL} bağlanıyor...`);
 
       try {
         const result = await generateBlueprintRevision({
@@ -426,11 +433,13 @@ export default function App() {
           apiKey: settings.geminiApiKey,
           hasServerKey,
           model: settings.geminiModel,
+          thinkingLevel: settings.thinkingLevel || 'MEDIUM',
           presets,
           audioBase64: payload.audioBase64,
           audioMimeType: payload.audioMimeType,
           images: payload.images,
           fromScratch: payload.fromScratch,
+          onProgress: (statusText) => setGeneratingStatus(statusText),
         });
 
         const nextVerNum =
@@ -529,6 +538,7 @@ export default function App() {
         );
       } finally {
         setIsGenerating(false);
+        setGeneratingStatus('');
       }
     },
     [
@@ -538,6 +548,7 @@ export default function App() {
       presets,
       settings.geminiApiKey,
       settings.geminiModel,
+      settings.thinkingLevel,
     ]
   );
 
@@ -631,6 +642,13 @@ export default function App() {
     });
   }, [activeBlueprint, activeProject, runRevisionForTarget]);
 
+  const handlePolishDesign = useCallback(() => {
+    void runRevisionForTarget(activeProject, activeBlueprint, {
+      text: 'Kıdemli ürün tasarımcısı gözüyle bu ekranı baştan parlat: tipografi hiyerarşisini, boşluk düzenini, kontrastı, inline SVG ikonlarını, kart estetiğini ve mobil alt navigasyon sabitlemesini Apple/Linear/Fiori seviyesine çıkar; sahte durum çubuklarını ve çiğ gökkuşağı renklerini temizle, tüm etkileşimleri koru.',
+      inputType: 'text',
+    });
+  }, [activeBlueprint, activeProject, runRevisionForTarget]);
+
   return (
     <div className="h-screen w-screen flex flex-col overflow-hidden bg-[#09090b] text-zinc-100">
       <HeaderBar
@@ -654,7 +672,9 @@ export default function App() {
         hasServerKey={hasServerKey}
         geminiApiKey={settings.geminiApiKey}
         geminiModel={settings.geminiModel}
+        thinkingLevel={settings.thinkingLevel || 'MEDIUM'}
         onUpdateGemini={handleUpdateGemini}
+        onPolishDesign={handlePolishDesign}
         isFullscreen={isFullscreen}
         onToggleFullscreen={() => setIsFullscreen((f) => !f)}
         firebaseConnected={firebaseStatus === 'connected'}
@@ -686,6 +706,7 @@ export default function App() {
               activeVersionId={activeProject.activeVersionId}
               pocCategory={activeBlueprint.pocCategory}
               isGenerating={isGenerating}
+              generatingStatus={generatingStatus}
               onSendText={handleSendText}
               onSendVoice={handleSendVoice}
               onSelectVersion={handleSelectVersion}

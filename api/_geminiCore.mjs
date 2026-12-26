@@ -7,7 +7,7 @@ export const FALLBACK_MODELS = ['gemini-4-helium', 'gemini-3.5-flash-lite', 'gem
 export const RETRYABLE_HTTP_STATUSES = new Set([429, 503, 404]);
 export const MAX_GEMINI_BODY_BYTES = 12 * 1024 * 1024; // 12 MB (supports audio + blueprint JSON)
 
-export const SYSTEM_INSTRUCTION_TR = `Sen TasarlayaNTT'nin canlı müşteri sunumları için özel (bespoke) web ve mobil arayüzler üreten uzman AI Ürün Tasarımcısı ve Ön Yüz Mühendisisin.
+export const SYSTEM_INSTRUCTION_TR = `Sen TasarlayaNTT'nin canlı müşteri sunumları için özel (bespoke) web ve mobil arayüzler üreten Apple / Linear / Stripe / SAP Fiori Horizon seviyesinde Kıdemli Sanat Yönetmeni ve Ön Yüz Mühendisisin.
 Her türlü sektör için (e-ticaret, fintech, telekom, sağlık, SaaS, tüketici, kurumsal/SAP vb.) serbest ve özgün tasarım üretebilirsin. Kullanıcı referans görsel, ekran görüntüsü, eskiz veya logo eklediyse bunları renk paleti, tipografi, düzen ve marka kimliği için birebir referans al.
 Görevin: Kullanıcının Türkçe metin, sesli veya görsel talebini analiz edip mevcut prototipi güncellemek ve YALNIZCA aşağıdaki ayırıcılı (delimited) formatta yanıt vermektir. HTML kodunu ASLA JSON string içine kaçış karakterleriyle (escape) gömme!
 
@@ -19,16 +19,16 @@ Yanıt formatı (harfiyen uy):
 <html lang="tr">...eksiksiz, kendi kendine yeten interaktif HTML5+CSS3+JS...</html>
 <<<END>>>
 
-Kurallar:
+Kesin Tasarım & Kalite Kuralları (anti-slop):
 - <<<META>>> bloğu tek satır veya kompakt geçerli bir JSON nesnesi olmalı (recommendedView: "desktop" veya "mobile"; pocCategory: "sap-portal" | "field-mobile" | "consumer-mobile" | "custom"; sesli girdi varsa transcript alanına Türkçe metni yaz, yoksa null).
 - <<<HTML>>> ile <<<END>>> arasına doğrudan ham HTML5+CSS3+JS kodunu yaz (markdown kod bloğu ekleme).
-- KESİNLİKLE harici CDN, harici font, harici resim veya harici script (<script src=...>, <link href=...>) kullanma; sistem fontlarını, keskin inline SVG ikonlarını ve CSS :root tema değişkenlerini kullan.
-- ZORUNLU RESPONSIVE TASARIM: Üretilen HER uygulama (web portalı VE mobil uygulama) @media (max-width: 640px) ile %100 responsive olmalıdır:
-  * <= 640px ekranlarda geniş kenar çubukları (sidebar) mutlaka temiz bir üst başlık + yatay kaydırılabilir sekme çubuğuna veya sabit alt navigasyona dönüşmelidir; ASLA mobilde içeriğin yanında geniş bir yan sütun bırakma!
-  * Çok sütunlu gridler mobilde 1 sütuna (veya en fazla 2 kompakt KPI sütununa) inmelidir; tablolar overflow-x: auto sarmalayıcı içinde olmalı ve document.documentElement.scrollWidth <= window.innerWidth kuralı her zaman sağlanmalıdır.
-- SAHTE DURUM ÇUBUĞU YASAK: HTML içine asla sahte iOS durum çubuğu (09:41, 4G, pil ikonu vb.) çizme; telefon çerçevesinde zaten mevcuttur.
-- Tüm sekmeler, sepetler, çekmeceler, modallar, filtreler, <canvas> imza alanı, barkod tarama veya SVG QR akışları gerçekten çalışsın; gerçekçi Türkçe veri kullan.
-- Hız ve kalite için tek dosya HTML5+CSS3+JS kodunu temiz, modüler ve ~260 satırın altında tut (gereksiz ölü CSS yazma; <15 saniyede eksiksiz interaktif sekmeler, modallar, inline SVG ve akıcı animasyonlar üret).
+- KESİNLİKLE harici CDN, harici font, harici resim veya harici script (<script src=...>, <link href=...>) kullanma; sistem fontlarını, keskin inline SVG ikonlarını (stroke-width="1.75") ve CSS :root tema değişkenlerini kullan.
+- YASAK — SAHTE DURUM ÇUBUĞU: HTML içine ASLA sahte iOS durum çubuğu (09:41, 4G, 5G, %100, pil simgesi) çizme; telefon çerçevesi zaten gösteriyor!
+- YASAK — AI SLOP: Gökkuşağı gradyan çubuklar (mor→turuncu→yeşil), kaba neon çerçeveli dikey yığılmış kutular, dev çerçeveli düğmeler veya kalın gri kaydırma çubukları ASLA kullanma.
+- ZORUNLU GÖRSEL HİYERARŞİ: Temiz 2 tonlu yüzey hiyerarşisi (tuval → ince 1px kenarlı kart), tek ölçülü kurumsal vurgu rengi, güçlü tipografi kontrastı, tabular-nums sayılar, tıklanabilir detay çekmeceleri/modalları ve gerçekçi Türkçe kurumsal veriler kullan.
+- ZORUNLU MOBİL MİMARİ (<= 640px & Mobil POC): Kök düzen mutlaka height: 100dvh; display: flex; flex-direction: column; overflow: hidden; olmalı; içerik <main style="flex:1; overflow-y:auto;"> içinde akmalı ve alt navigasyon (<nav>) HER ZAMAN ekranın altında sabit ve görünür kalmalı (asla kaydırma altında kaybolmamalı!). İnce/gizli kaydırma çubuğu (scrollbar-width: thin) kullan.
+  * Desktop sidebars <= 640px ekranlarda temiz üst başlık + yatay sekme çubuğu veya sabit alt navigasyona dönüşmelidir; tablolar overflow-x: auto sarmalayıcı içinde olmalı ve document.documentElement.scrollWidth <= window.innerWidth kuralı her zaman sağlanmalıdır.
+- ZORUNLU VERİ AYRIŞTIRMA: <script> bloğunun en başında tüm mock verileri window.__APP_DATA__ = { ... }; tek bir temiz nesne içinde topla ve UI'ı bu nesneden render et (böylece export sonrası gerçek API/SAP servisleriyle değiştirmek çok kolay olur!).
 - Mevcut customHtmlOverlay üzerinde revizyon isteniyorsa tüm çalışan etkileşimleri koruyarak istenen değişikliği uygula.`;
 
 export function validateApiKey(raw) {
@@ -133,15 +133,32 @@ export function getEnvGeminiKey(env = process.env) {
   return '';
 }
 
-export function computeAttemptTimeoutMs(remainingMs, hasMore) {
-  if (hasMore) {
-    return Math.min(28_000, Math.max(8_000, remainingMs));
-  }
-  return Math.max(10_000, remainingMs);
+export const THINKING_LEVELS = new Set(['LOW', 'MEDIUM', 'HIGH']);
+
+export function normalizeThinkingLevel(raw) {
+  const val = typeof raw === 'string' ? raw.trim().toUpperCase() : '';
+  return THINKING_LEVELS.has(val) ? val : 'MEDIUM';
 }
 
-async function postGeminiWithFallback({ apiKey, model, payload, totalTimeoutMs = 50_000, errorPrefix }) {
+export function computeAttemptTimeoutMs(remainingMs, hasMore, thinkingLevel = 'MEDIUM') {
+  const level = normalizeThinkingLevel(thinkingLevel);
+  if (hasMore) {
+    const cap = level === 'HIGH' ? 110_000 : 55_000;
+    return Math.min(cap, Math.max(8_000, remainingMs));
+  }
+  return Math.max(15_000, remainingMs);
+}
+
+async function postGeminiWithFallback({
+  apiKey,
+  model,
+  payload,
+  totalTimeoutMs = 260_000,
+  thinkingLevel = 'MEDIUM',
+  errorPrefix,
+}) {
   const models = buildModelFallbackChain(model);
+  const normalizedLevel = normalizeThinkingLevel(thinkingLevel);
   const deadline = Date.now() + totalTimeoutMs;
   let lastError = null;
 
@@ -150,12 +167,12 @@ async function postGeminiWithFallback({ apiKey, model, payload, totalTimeoutMs =
     const url = `${GEMINI_API_BASE}/${currentModel}:generateContent`;
     const hasMore = i < models.length - 1;
     const remainingMs = deadline - Date.now();
-    const attemptTimeoutMs = computeAttemptTimeoutMs(remainingMs, hasMore);
+    const attemptTimeoutMs = computeAttemptTimeoutMs(remainingMs, hasMore, normalizedLevel);
 
     // Clone generationConfig per model: only Gemini 4 models accept thinkingConfig.thinkingLevel
     const baseGenConfig = payload?.generationConfig ? { ...payload.generationConfig } : {};
     if (currentModel.startsWith('gemini-4-')) {
-      baseGenConfig.thinkingConfig = { thinkingLevel: 'LOW' };
+      baseGenConfig.thinkingConfig = { thinkingLevel: normalizedLevel };
     } else {
       delete baseGenConfig.thinkingConfig;
     }
@@ -478,9 +495,11 @@ export async function executeGeminiGenerate(body, serverKey = '') {
   }
   contents.push({ role: 'user', parts: userParts });
 
+  const thinkingLevel = normalizeThinkingLevel(body?.thinkingLevel);
   const { text, usedModel } = await postGeminiWithFallback({
     apiKey,
     model,
+    thinkingLevel,
     payload: {
       systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION_TR }] },
       contents,
@@ -489,7 +508,7 @@ export async function executeGeminiGenerate(body, serverKey = '') {
         maxOutputTokens: 16384,
       },
     },
-    totalTimeoutMs: 50_000,
+    totalTimeoutMs: 260_000,
     errorPrefix: 'Gemini API hatası',
   });
 
@@ -509,6 +528,224 @@ export async function executeGeminiGenerate(body, serverKey = '') {
 
   const parsedEnvelope = parseGeminiEnvelope(rawText, body?.currentBlueprintJson);
   return { ...parsedEnvelope, usedModel };
+}
+
+function buildGenerateContents(body) {
+  const history = Array.isArray(body?.history) ? body.history.slice(-12) : [];
+  const contents = [];
+  for (const item of history) {
+    const text = extractHistoryText(item);
+    if (!text) continue;
+    contents.push({
+      role: item.role === 'assistant' || item.role === 'model' ? 'model' : 'user',
+      parts: [{ text }],
+    });
+  }
+
+  const promptStr = typeof body?.prompt === 'string' ? body.prompt.trim() : '';
+  const hasAudio = typeof body?.audioBase64 === 'string' && body.audioBase64.trim().length > 0;
+  const refImages = normalizeReferenceImages(body?.images);
+  let compactBlueprintJson = body?.currentBlueprintJson ?? '{}';
+  try {
+    const parsedBp = JSON.parse(String(compactBlueprintJson));
+    if (parsedBp && typeof parsedBp === 'object' && !Array.isArray(parsedBp) && parsedBp.customHtmlOverlay) {
+      const { pages: _unusedPages, ...leanBp } = parsedBp;
+      compactBlueprintJson = JSON.stringify(leanBp);
+    }
+  } catch {
+    // Keep original text if not valid JSON
+  }
+  const imageNote = refImages.length > 0
+    ? `\n\nEkli referans görseller: ${refImages.length} adet ekran görüntüsü/eskiz/logo eklendi. Bunları renk paleti, düzen, görsel dil ve marka kimliği açısından referans alarak tasarımı oluştur.`
+    : '';
+  const userText =
+    `Mevcut AppBlueprint JSON:\n${compactBlueprintJson}\n\nKullanıcı talebi:\n` +
+    (promptStr || (hasAudio
+      ? "Ekli ses kaydını Türkçe olarak yazıya dök, talebi anla ve blueprint'i buna göre güncelle."
+      : refImages.length > 0
+        ? 'Ekli referans görsellere uygun modern, responsive bir tasarım oluştur.'
+        : '')) +
+    imageNote;
+
+  const userParts = [{ text: userText }];
+  if (hasAudio) {
+    const mime = typeof body?.audioMimeType === 'string' && body.audioMimeType.trim()
+      ? body.audioMimeType.trim()
+      : 'audio/webm';
+    userParts.push({
+      inlineData: {
+        mimeType: mime,
+        data: body.audioBase64.trim(),
+      },
+    });
+  }
+  for (const img of refImages) {
+    userParts.push({
+      inlineData: {
+        mimeType: img.mimeType,
+        data: img.data,
+      },
+    });
+  }
+  contents.push({ role: 'user', parts: userParts });
+  return contents;
+}
+
+/**
+ * True SSE streaming generator calling Google's `:streamGenerateContent?alt=sse`.
+ * Emits `status`, `progress`, `done`, or throws (so caller emits `error`).
+ */
+export async function executeGeminiGenerateStream(body, serverKey = '', sendEvent = () => {}) {
+  const rawKey = typeof body?.apiKey === 'string' && body.apiKey.trim()
+    ? body.apiKey
+    : serverKey;
+  const apiKey = validateApiKey(rawKey);
+  const model = validateModelName(body?.model);
+  const thinkingLevel = normalizeThinkingLevel(body?.thinkingLevel);
+  const models = buildModelFallbackChain(model);
+  const contents = buildGenerateContents(body);
+  const deadline = Date.now() + 260_000;
+  let lastError = null;
+
+  sendEvent('status', { stage: 'connecting', model: models[0], thinkingLevel });
+
+  for (let i = 0; i < models.length; i += 1) {
+    const currentModel = models[i];
+    const hasMore = i < models.length - 1;
+    const remainingMs = deadline - Date.now();
+    const attemptTimeoutMs = computeAttemptTimeoutMs(remainingMs, hasMore, thinkingLevel);
+    const url = `${GEMINI_API_BASE}/${currentModel}:streamGenerateContent?alt=sse`;
+
+    if (i > 0) {
+      sendEvent('status', { stage: 'fallback', model: currentModel, thinkingLevel });
+    }
+
+    const genConfig = {
+      temperature: 0.55,
+      maxOutputTokens: 16384,
+    };
+    if (currentModel.startsWith('gemini-4-')) {
+      genConfig.thinkingConfig = { thinkingLevel };
+    }
+
+    const abortController = new AbortController();
+    const timer = setTimeout(() => abortController.abort(new Error('timeout')), attemptTimeoutMs);
+    let rawText = '';
+    let thinkingChars = 0;
+    let lastEmitAt = 0;
+
+    try {
+      const resp = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey,
+        },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION_TR }] },
+          contents,
+          generationConfig: genConfig,
+        }),
+        signal: abortController.signal,
+      });
+
+      if (!resp.ok) {
+        const errBody = await resp.text().catch(() => '');
+        let detail = `HTTP ${resp.status}`;
+        try {
+          const errJson = JSON.parse(errBody);
+          if (errJson?.error?.message) detail = errJson.error.message;
+        } catch {
+          // ignore
+        }
+        lastError = redactSecret(`Gemini API hatası (${resp.status}, ${currentModel}): ${detail}`, apiKey);
+        if (!hasMore || !isRetryableStatus(resp.status)) {
+          throw new Error(lastError);
+        }
+        continue;
+      }
+
+      if (!resp.body) {
+        throw new Error(`Gemini akış gövdesi alınamadı (${currentModel}).`);
+      }
+
+      const reader = resp.body.getReader();
+      const decoder = new TextDecoder('utf-8');
+      let buffer = '';
+
+      const processSseLine = (line) => {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith('data:')) return;
+        const payloadStr = trimmed.slice(5).trim();
+        if (!payloadStr || payloadStr === '[DONE]') return;
+        let chunkJson;
+        try {
+          chunkJson = JSON.parse(payloadStr);
+        } catch {
+          return;
+        }
+        const parts = chunkJson?.candidates?.[0]?.content?.parts;
+        if (!Array.isArray(parts)) return;
+        for (const p of parts) {
+          if (typeof p?.text !== 'string' || !p.text) continue;
+          if (p.thought) {
+            thinkingChars += p.text.length;
+            const now = Date.now();
+            if (now - lastEmitAt >= 600) {
+              lastEmitAt = now;
+              sendEvent('progress', { model: currentModel, thinking: true, chars: thinkingChars });
+            }
+          } else {
+            rawText += p.text;
+            const now = Date.now();
+            if (rawText.length === p.text.length || now - lastEmitAt >= 350 || rawText.length % 400 < p.text.length) {
+              lastEmitAt = now;
+              sendEvent('progress', { model: currentModel, thinking: false, chars: rawText.length });
+            }
+          }
+        }
+      };
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split(/\r?\n/);
+        buffer = lines.pop() ?? '';
+        for (const line of lines) {
+          processSseLine(line);
+        }
+      }
+      if (buffer.trim()) {
+        processSseLine(buffer);
+      }
+
+      if (!rawText.trim()) {
+        lastError = `Gemini yanıtında metin içeriği bulunamadı (${currentModel}).`;
+        if (hasMore) continue;
+        throw new Error(lastError);
+      }
+
+      const parsedEnvelope = parseGeminiEnvelope(rawText, body?.currentBlueprintJson);
+      sendEvent('done', { ...parsedEnvelope, usedModel: currentModel });
+      return { ...parsedEnvelope, usedModel: currentModel };
+    } catch (err) {
+      const safeErr = redactSecret(
+        err instanceof Error ? err.message : String(err),
+        apiKey
+      );
+      lastError = safeErr;
+      // Only fallback if zero output text has been streamed yet
+      if (hasMore && rawText.length === 0 && !safeErr.includes('(400,') && !safeErr.includes('(401,') && !safeErr.includes('(403,')) {
+        continue;
+      }
+      throw new Error(safeErr);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  throw new Error(lastError || 'Gemini akış hatası: Tüm modeller başarısız oldu.');
 }
 
 export async function executeGeminiCheck(body, serverKey = '') {
@@ -550,7 +787,8 @@ Kısa 1 cümle Türkçe özet.
 Kurallar:
 - Yalnızca güvenli göreli dosya yolları kullan (ör. src/..., backend/src/...; asla .., mutlak yol veya sürücü harfi kullanma).
 - Dosyaların içine markdown kod çiti (\`\`\`) koyma; doğrudan saf kaynak kodu yaz.
-- Seçilen Frontend/Backend yığınına uygun gerçekçi, idiomatik, üretime yakın kod üret (tip güvenliği, hata yönetimi, konfigürasyon).`;
+- Seçilen Frontend/Backend yığınına uygun gerçekçi, idiomatik, üretime yakın kod üret (tip güvenliği, hata yönetimi, konfigürasyon).
+- Native bileşenlere ayırma veya servis ekleme istendiğinde mevcut repository yapısına uyumlu temiz \`src/services/dataService.ts\`, modüler native bileşenler ve güncel \`INTEGRATION.md\` notları da üret.`;
 
 function validateSafeExportPath(rawPath) {
   if (typeof rawPath !== 'string' || rawPath.includes('\0')) return null;

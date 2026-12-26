@@ -10,6 +10,7 @@ import {
   computeAttemptTimeoutMs,
   extractCandidateText,
   normalizeReferenceImages,
+  normalizeThinkingLevel,
   parseExportFilesEnvelope,
   parseGeminiEnvelope,
 } from '../api/_geminiCore.mjs';
@@ -424,8 +425,11 @@ try {
   assert.equal(parsedFenced.blueprint.customHtmlOverlay.length, htmlDoc.repeat(4).length);
 
   // 14. Gemini 4 thinking-part filtering, delimited envelope parser & vercel.json functions timeout
-  assert.equal(vercelCfg.functions?.['api/gemini.mjs']?.maxDuration, 60);
-  assert.equal(vercelCfg.functions?.['api/check-gemini.mjs']?.maxDuration, 30);
+  assert.equal(vercelCfg.fluid, true);
+  assert.equal(vercelCfg.functions?.['api/gemini.mjs']?.maxDuration, 300);
+  assert.equal(vercelCfg.functions?.['api/gemini-stream.mjs']?.maxDuration, 300);
+  assert.equal(vercelCfg.functions?.['api/export-ai.mjs']?.maxDuration, 300);
+  assert.equal(vercelCfg.functions?.['api/check-gemini.mjs']?.maxDuration, 60);
 
   const thinkingResp = {
     candidates: [{
@@ -487,11 +491,12 @@ try {
   assert.equal(legacyJson.versionLabel, 'Legacy');
   assert.equal(JSON.parse(legacyJson.blueprintJson).appName, 'LegacyApp');
 
-  // Smart per-attempt timeout budget checks (50s total deadline, 28s cap with fallbacks)
-  assert.equal(computeAttemptTimeoutMs(49_500, true), 28_000);
-  assert.equal(computeAttemptTimeoutMs(20_000, true), 20_000);
-  assert.equal(computeAttemptTimeoutMs(21_500, false), 21_500);
-  assert.equal(computeAttemptTimeoutMs(3_000, false), 10_000);
+  // Smart per-attempt timeout budget checks (Fluid Compute 260s deadline)
+  assert.equal(computeAttemptTimeoutMs(250_000, true, 'HIGH'), 110_000);
+  assert.equal(computeAttemptTimeoutMs(250_000, true, 'MEDIUM'), 55_000);
+  assert.equal(computeAttemptTimeoutMs(20_000, true, 'LOW'), 20_000);
+  assert.equal(computeAttemptTimeoutMs(21_500, false, 'MEDIUM'), 21_500);
+  assert.equal(computeAttemptTimeoutMs(3_000, false, 'LOW'), 15_000);
 
   // 15. Multimodal reference image normalization (max 3 valid image/* non-empty entries)
   const normImages = normalizeReferenceImages([
@@ -514,7 +519,7 @@ try {
   assert.deepEqual(normalizeReferenceImages(null), []);
 
   // 16. AI custom stack export envelope parser, traversal guard, api/export-ai.mjs & vercel.json timeout
-  assert.equal(vercelCfg.functions?.['api/export-ai.mjs']?.maxDuration, 60);
+  assert.equal(vercelCfg.functions?.['api/export-ai.mjs']?.maxDuration, 300);
   const exportAiMod = await import('../api/export-ai.mjs');
   assert.equal(typeof exportAiMod.default, 'function');
 
@@ -548,7 +553,25 @@ try {
   await exportAiMod.default({ method: 'GET', headers: { host: 'app.vercel.app' } }, res405);
   assert.equal(res405.statusCode, 405);
 
-  console.log('PASS: server/test-bridge.mjs (16/16 groups)');
+  // 17. Thinking level normalization, api/gemini-stream.mjs & Fluid Compute config
+  assert.equal(normalizeThinkingLevel('high'), 'HIGH');
+  assert.equal(normalizeThinkingLevel('LOW'), 'LOW');
+  assert.equal(normalizeThinkingLevel('invalid'), 'MEDIUM');
+  assert.equal(normalizeThinkingLevel(undefined), 'MEDIUM');
+
+  const streamMod = await import('../api/gemini-stream.mjs');
+  assert.equal(typeof streamMod.default, 'function');
+  const stream405 = createMockRes();
+  await streamMod.default({ method: 'GET', headers: { host: 'app.vercel.app' } }, stream405);
+  assert.equal(stream405.statusCode, 405);
+  const stream403 = createMockRes();
+  await streamMod.default(
+    { method: 'POST', headers: { host: 'app.vercel.app', origin: 'https://evil.example' } },
+    stream403
+  );
+  assert.equal(stream403.statusCode, 403);
+
+  console.log('PASS: server/test-bridge.mjs (17/17 groups)');
 } finally {
   await new Promise((resolve) => server.close(resolve));
   fs.rmSync(tmpBase, { recursive: true, force: true });

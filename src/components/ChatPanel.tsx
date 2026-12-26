@@ -15,6 +15,7 @@ interface ChatPanelProps {
   activeVersionId: string;
   pocCategory?: 'sap-portal' | 'field-mobile' | 'consumer-mobile' | 'custom';
   isGenerating: boolean;
+  generatingStatus?: string;
   onSendText: (text: string, images?: ReferenceImage[]) => void;
   onSendVoice: (
     audioBase64: string,
@@ -45,6 +46,7 @@ export function ChatPanel({
   activeVersionId,
   pocCategory,
   isGenerating,
+  generatingStatus,
   onSendText,
   onSendVoice,
   onSelectVersion,
@@ -217,9 +219,11 @@ export function ChatPanel({
         })}
 
         {isGenerating && (
-          <div className="flex items-center gap-2 text-xs text-zinc-500 py-1">
-            <Loader2 className="w-3.5 h-3.5 animate-spin text-zinc-400" />
-            <span>Tasarlanıyor...</span>
+          <div className="flex items-center gap-2 text-xs text-zinc-400 py-1">
+            <Loader2 className="w-3.5 h-3.5 animate-spin text-zinc-300 shrink-0" />
+            <span className="font-mono text-[11.5px] truncate tabular-nums">
+              {generatingStatus || 'Tasarlanıyor...'}
+            </span>
           </div>
         )}
 
@@ -399,12 +403,12 @@ export function ChatPanel({
             onChange={(e) => {
               setDraft(e.target.value);
               e.target.style.height = 'auto';
-              e.target.style.height = `${Math.min(120, e.target.scrollHeight)}px`;
+              e.target.style.height = `${Math.min(120, Math.max(36, e.target.scrollHeight))}px`;
             }}
             onKeyDown={handleKeyDown}
             onPaste={handlePaste}
-            placeholder="Değişiklik yaz, konuş veya görsel ekle..."
-            className="flex-1 bg-transparent text-[13px] text-zinc-100 placeholder:text-zinc-500 resize-none focus:outline-none py-1.5 px-1 min-h-[34px] max-h-[120px] leading-snug"
+            placeholder="Değişiklik yaz veya görsel ekle..."
+            className="flex-1 bg-transparent text-[12.5px] text-zinc-100 placeholder:text-zinc-500 placeholder:whitespace-nowrap resize-none focus:outline-none py-2 px-1.5 min-h-[36px] max-h-[120px] leading-5"
           />
 
           <button

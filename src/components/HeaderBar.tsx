@@ -14,10 +14,11 @@ import {
   Settings,
   SlidersHorizontal,
   Smartphone,
+  Sparkles,
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
-import type { ProjectSession, RevisionVersion, ViewMode } from '../types/studio';
+import type { ProjectSession, RevisionVersion, ThinkingLevel, ViewMode } from '../types/studio';
 import { DEFAULT_GEMINI_MODEL, invokeCheckGeminiConnection } from '../services/tauriBridge';
 
 interface HeaderBarProps {
@@ -41,7 +42,9 @@ interface HeaderBarProps {
   hasServerKey: boolean;
   geminiApiKey: string;
   geminiModel: string;
-  onUpdateGemini: (apiKey: string, model: string) => void;
+  thinkingLevel: ThinkingLevel;
+  onUpdateGemini: (apiKey: string, model: string, thinkingLevel: ThinkingLevel) => void;
+  onPolishDesign: () => void;
   isFullscreen: boolean;
   onToggleFullscreen: () => void;
   firebaseConnected: boolean;
@@ -62,6 +65,12 @@ const MODELS = [
   { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen' },
   { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon' },
   { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash Lite' },
+];
+
+const THINKING_LEVELS: Array<{ id: ThinkingLevel; label: string }> = [
+  { id: 'LOW', label: 'Hızlı' },
+  { id: 'MEDIUM', label: 'Dengeli' },
+  { id: 'HIGH', label: 'Yüksek' },
 ];
 
 export function HeaderBar({
@@ -85,7 +94,9 @@ export function HeaderBar({
   hasServerKey,
   geminiApiKey,
   geminiModel,
+  thinkingLevel,
   onUpdateGemini,
+  onPolishDesign,
   isFullscreen,
   onToggleFullscreen,
   firebaseConnected,
@@ -98,6 +109,7 @@ export function HeaderBar({
   const [geminiPopoverOpen, setGeminiPopoverOpen] = useState(false);
   const [keyDraft, setKeyDraft] = useState(geminiApiKey);
   const [modelDraft, setModelDraft] = useState(geminiModel || DEFAULT_GEMINI_MODEL);
+  const [thinkingDraft, setThinkingDraft] = useState<ThinkingLevel>(thinkingLevel || 'MEDIUM');
   const [testing, setTesting] = useState(false);
   const [testState, setTestState] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -112,6 +124,10 @@ export function HeaderBar({
   useEffect(() => {
     setModelDraft(geminiModel || DEFAULT_GEMINI_MODEL);
   }, [geminiModel]);
+
+  useEffect(() => {
+    setThinkingDraft(thinkingLevel || 'MEDIUM');
+  }, [thinkingLevel]);
 
   useEffect(() => {
     const onPointerDown = (e: MouseEvent) => {
@@ -141,7 +157,7 @@ export function HeaderBar({
     const trimmedKey = keyDraft.trim();
     try {
       await invokeCheckGeminiConnection(trimmedKey, modelDraft);
-      onUpdateGemini(trimmedKey, modelDraft);
+      onUpdateGemini(trimmedKey, modelDraft, thinkingDraft);
       setTestState({ ok: true, text: 'Bağlandı' });
       window.setTimeout(() => {
         setGeminiPopoverOpen(false);
@@ -434,6 +450,32 @@ export function HeaderBar({
                     ))}
                   </select>
 
+                  <div>
+                    <div className="text-[10.5px] text-zinc-500 mb-1">Kalite / Düşünme</div>
+                    <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-[#09090b] border border-white/[0.1]">
+                      {THINKING_LEVELS.map((lvl) => {
+                        const active = thinkingDraft === lvl.id;
+                        return (
+                          <button
+                            key={lvl.id}
+                            type="button"
+                            onClick={() => {
+                              setThinkingDraft(lvl.id);
+                              onUpdateGemini(keyDraft.trim(), modelDraft, lvl.id);
+                            }}
+                            className={`py-1 rounded-md text-[11px] font-medium transition cursor-pointer ${
+                              active
+                                ? 'bg-white/[0.12] text-zinc-100'
+                                : 'text-zinc-500 hover:text-zinc-300'
+                            }`}
+                          >
+                            {lvl.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
                   <div className="flex items-center justify-between gap-2">
                     <button
                       type="button"
@@ -449,7 +491,7 @@ export function HeaderBar({
                         type="button"
                         onClick={() => {
                           setKeyDraft('');
-                          onUpdateGemini('', modelDraft);
+                          onUpdateGemini('', modelDraft, thinkingDraft);
                           setTestState(null);
                         }}
                         className="h-8 px-2.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] text-[11px] text-zinc-400 hover:text-zinc-200 transition cursor-pointer"
@@ -482,6 +524,18 @@ export function HeaderBar({
             )}
           </AnimatePresence>
         </div>
+
+        {/* Art-Director Polish Trigger */}
+        <button
+          type="button"
+          onClick={onPolishDesign}
+          disabled={isGenerating}
+          className="h-7 px-2 rounded-md bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.08] text-[11px] font-medium text-zinc-200 hover:text-white flex items-center gap-1 transition cursor-pointer disabled:opacity-40 shrink-0"
+          title="Tasarımı Parlat (Art-Director)"
+        >
+          <Sparkles className="w-3 h-3 shrink-0" />
+          <span className="hidden xl:inline">Parlat</span>
+        </button>
 
         {/* Live Design Panel Toggle */}
         <button
