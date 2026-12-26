@@ -182,6 +182,7 @@ export interface ChatMessage {
   versionId?: string;
   changeTags?: string[];
   usedModel?: string;
+  appliedMode?: 'patch' | 'full';
   isError?: boolean;
 }
 

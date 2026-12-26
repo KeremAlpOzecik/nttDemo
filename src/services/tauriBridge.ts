@@ -15,6 +15,8 @@ export interface GeminiBlueprintRequest {
   apiKey: string;
   model: string;
   thinkingLevel?: 'LOW' | 'MEDIUM' | 'HIGH';
+  thinkingLevelOverride?: 'LOW' | 'MEDIUM' | 'HIGH';
+  fromScratch?: boolean;
   prompt: string;
   currentBlueprintJson: string;
   history: GeminiHistoryEntry[];
@@ -30,6 +32,8 @@ export interface GeminiBlueprintResponse {
   changeTags: string[];
   blueprintJson: string;
   usedModel?: string;
+  appliedMode?: 'patch' | 'full';
+  patchCount?: number;
 }
 
 export interface GeminiStatusResponse {
@@ -559,13 +563,24 @@ async function consumeGeminiSseStream(
 
     if (eventName === 'status') {
       const model = typeof parsed.model === 'string' ? parsed.model : 'Gemini';
-      onProgress?.(`${model} bağlanıyor...`);
+      const stage = typeof parsed.stage === 'string' ? parsed.stage : 'connecting';
+      const mode = parsed.mode === 'patch' ? 'yama' : '';
+      if (stage === 'recovery') {
+        onProgress?.(`Tam sürüm üretiliyor (${model})...`);
+      } else if (mode) {
+        onProgress?.(`${model} hızlı yama...`);
+      } else {
+        onProgress?.(`${model} bağlanıyor...`);
+      }
     } else if (eventName === 'progress') {
       const model = typeof parsed.model === 'string' ? parsed.model : 'Gemini';
       const thinking = Boolean(parsed.thinking);
       const chars = typeof parsed.chars === 'number' ? parsed.chars : 0;
+      const isPatch = parsed.mode === 'patch';
       if (thinking) {
         onProgress?.(`Düşünüyor (${model})...`);
+      } else if (isPatch) {
+        onProgress?.(`Yama uygulanıyor · ${(chars / 1024).toFixed(1)} KB`);
       } else {
         onProgress?.(`Kod yazılıyor · ${(chars / 1024).toFixed(1)} KB`);
       }

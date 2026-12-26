@@ -7,9 +7,12 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import {
+  applyHtmlPatches,
+  buildGenerateContents,
   computeAttemptTimeoutMs,
   computeIdleStallTimeoutMs,
   extractCandidateText,
+  extractCurrentHtmlFromBlueprint,
   formatCurrentDateNoteTr,
   formatFinishReasonError,
   getMaxOutputTokensForThinking,
@@ -18,6 +21,8 @@ import {
   normalizeThinkingLevel,
   parseExportFilesEnvelope,
   parseGeminiEnvelope,
+  resolveSmartThinkingLevel,
+  shouldUsePatchMode,
 } from '../api/_geminiCore.mjs';
 import {
   buildModelFallbackChain,
@@ -594,7 +599,133 @@ try {
   );
   assert.equal(stream403.statusCode, 403);
 
-  console.log('PASS: server/test-bridge.mjs (17/17 groups)');
+  // 18. Token-optimal Patch/Diff revision engine & smart adaptive thinking
+  const sampleHtml = [
+    '<!DOCTYPE html>',
+    '<html lang="tr">',
+    '<head><style>',
+    '  :root { --bg: #ffffff; --primary: #0070f2; }',
+    '  body { background: var(--bg); color: #111; }',
+    '</style></head>',
+    '<body>',
+    '  <header><h1>Anadolu Portal</h1></header>',
+    '  <main><div class="kpi">₺1.250.000</div></main>',
+    '</body></html>',
+  ].join('\n');
+  const sampleBpJson = JSON.stringify({
+    appName: 'Anadolu Portal',
+    clientName: 'Anadolu A.Ş.',
+    pages: [{ id: 'p1', title: 'Unused' }],
+    customHtmlOverlay: sampleHtml,
+  });
+
+  // 18a. extractCurrentHtmlFromBlueprint strips pages & HTML from metadata JSON
+  const extracted = extractCurrentHtmlFromBlueprint(sampleBpJson);
+  assert.equal(extracted.existingHtml, sampleHtml);
+  assert.equal('customHtmlOverlay' in extracted.metadataObj, false);
+  assert.equal('pages' in extracted.metadataObj, false);
+  assert.equal(extracted.metadataObj.clientName, 'Anadolu A.Ş.');
+
+  // 18b. shouldUsePatchMode intent routing
+  assert.equal(shouldUsePatchMode({ existingHtml: sampleHtml, prompt: 'Koyu tema yap' }), true);
+  assert.equal(shouldUsePatchMode({ existingHtml: sampleHtml, prompt: 'Kart başlığını büyüt' }), true);
+  assert.equal(shouldUsePatchMode({ existingHtml: sampleHtml, prompt: 'Sıfırdan yepyeni bir portal tasarla' }), false);
+  assert.equal(shouldUsePatchMode({ existingHtml: sampleHtml, prompt: 'Baştan yap' }), false);
+  assert.equal(shouldUsePatchMode({ existingHtml: sampleHtml, prompt: 'Koyu tema yap', fromScratch: true }), false);
+  assert.equal(shouldUsePatchMode({ existingHtml: sampleHtml, prompt: 'Koyu tema yap', forceFullHtml: true }), false);
+  assert.equal(shouldUsePatchMode({ existingHtml: '', prompt: 'Koyu tema yap' }), false);
+
+  // 18c. resolveSmartThinkingLevel saves thinking tokens on targeted patches without hurting quality
+  assert.equal(
+    resolveSmartThinkingLevel({ requestedLevel: 'MEDIUM', patchMode: true, hasImages: false, prompt: 'Koyu tema yap' }),
+    'LOW'
+  );
+  assert.equal(
+    resolveSmartThinkingLevel({ requestedLevel: 'HIGH', patchMode: true, hasImages: false, prompt: 'Koyu tema yap' }),
+    'HIGH'
+  );
+  assert.equal(
+    resolveSmartThinkingLevel({ requestedLevel: 'MEDIUM', patchMode: false, hasImages: false, prompt: 'Yeni portal' }),
+    'MEDIUM'
+  );
+  assert.equal(
+    resolveSmartThinkingLevel({ requestedLevel: 'MEDIUM', patchMode: true, hasImages: true, prompt: 'Görsele benzet' }),
+    'MEDIUM'
+  );
+  assert.equal(
+    resolveSmartThinkingLevel({ requestedLevel: 'MEDIUM', patchMode: true, hasImages: false, prompt: '✨ Parlat' }),
+    'MEDIUM'
+  );
+  assert.equal(
+    resolveSmartThinkingLevel({ requestedLevel: 'HIGH', explicitOverride: 'LOW', patchMode: true, prompt: 'Hata düzelt' }),
+    'LOW'
+  );
+
+  // 18d. applyHtmlPatches exact + fuzzy whitespace-tolerant multi-block + failure detection
+  const patchText = [
+    '<<<SEARCH>>>',
+    ':root { --bg: #ffffff; --primary: #0070f2; }',
+    '<<<REPLACE>>>',
+    '  :root { --bg: #09090b; --primary: #6366f1; }',
+    '<<<END_PATCH>>>',
+    '<<<SEARCH>>>',
+    '  <header><h1>Anadolu Portal</h1></header>',
+    '<<<REPLACE>>>',
+    '  <header><h1>Anadolu Koyu Portal</h1></header>',
+    '<<<END_PATCH>>>',
+  ].join('\n');
+  const patchRes = applyHtmlPatches(sampleHtml, patchText);
+  assert.equal(patchRes.totalCount, 2);
+  assert.equal(patchRes.appliedCount, 2);
+  assert.equal(patchRes.failedCount, 0);
+  assert.ok(patchRes.html.includes('--bg: #09090b'));
+  assert.ok(patchRes.html.includes('Anadolu Koyu Portal'));
+  assert.ok(patchRes.html.includes('₺1.250.000'), 'Unchanged sections must stay intact');
+
+  // 18e. parseGeminiEnvelope <<<PATCH>>> success & PATCH_APPLY_FAILED trigger
+  const patchEnvelope = [
+    '<<<META>>>',
+    '{"assistantMessage":"Koyu tema yaması uygulandı.","versionLabel":"Koyu Tema","changeTags":["Koyu Tema"]}',
+    '<<<PATCH>>>',
+    patchText,
+    '<<<END>>>',
+  ].join('\n');
+  const parsedPatch = parseGeminiEnvelope(patchEnvelope, sampleBpJson);
+  assert.equal(parsedPatch.appliedMode, 'patch');
+  assert.equal(parsedPatch.patchCount, 2);
+  assert.equal(parsedPatch.assistantMessage, 'Koyu tema yaması uygulandı.');
+  const patchedBp = JSON.parse(parsedPatch.blueprintJson);
+  assert.ok(patchedBp.customHtmlOverlay.includes('--bg: #09090b'));
+
+  assert.throws(
+    () =>
+      parseGeminiEnvelope(
+        '<<<META>>>\n{"assistantMessage":"Test"}\n<<<PATCH>>>\n<<<SEARCH>>>\nNON_EXISTENT_LINE_XYZ\n<<<REPLACE>>>\nX\n<<<END_PATCH>>>\n<<<END>>>',
+        sampleBpJson
+      ),
+    (err) => err && err.code === 'PATCH_APPLY_FAILED'
+  );
+
+  // 18f. buildGenerateContents emits unescaped HTML, omits error history, caps history
+  const builtPatch = buildGenerateContents({
+    prompt: 'Koyu tema yap',
+    thinkingLevel: 'MEDIUM',
+    currentBlueprintJson: sampleBpJson,
+    history: [
+      { role: 'user', text: 'msg1' },
+      { role: 'assistant', text: 'Uygulanamadı', isError: true },
+      { role: 'assistant', text: 'Tamamlandı' },
+    ],
+  });
+  assert.equal(builtPatch.patchMode, true);
+  assert.equal(builtPatch.effectiveThinkingLevel, 'LOW');
+  const promptPayloadText = builtPatch.contents[builtPatch.contents.length - 1].parts[0].text;
+  assert.ok(promptPayloadText.includes('<<<CURRENT_HTML>>>'));
+  assert.ok(promptPayloadText.includes('<header><h1>Anadolu Portal</h1></header>'));
+  assert.ok(promptPayloadText.includes('HIZLI YAMA'));
+  assert.equal(builtPatch.contents.length, 3, 'Error history turn must be filtered out');
+
+  console.log('PASS: server/test-bridge.mjs (18/18 groups)');
 } finally {
   await new Promise((resolve) => server.close(resolve));
   fs.rmSync(tmpBase, { recursive: true, force: true });

@@ -221,6 +221,14 @@ export function ChatPanel({
                         {msg.usedModel.replace(/^gemini-/, '')}
                       </span>
                     )}
+                    {msg.appliedMode === 'patch' && (
+                      <span
+                        title="Hızlı yama ile uygulandı (düşük token tüketimi)"
+                        className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono text-emerald-400/90 bg-emerald-500/10 border border-emerald-500/20"
+                      >
+                        yama
+                      </span>
+                    )}
                   </div>
                 )}
               </div>

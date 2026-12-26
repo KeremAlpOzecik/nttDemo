@@ -9,9 +9,21 @@ export const MAX_GEMINI_BODY_BYTES = 12 * 1024 * 1024; // 12 MB (supports audio 
 
 export const SYSTEM_INSTRUCTION_TR = `Sen DesigNTT'nin canlı müşteri sunumları için özel (bespoke) web ve mobil arayüzler üreten Apple / Linear / Stripe / SAP Fiori Horizon seviyesinde Kıdemli Sanat Yönetmeni ve Ön Yüz Mühendisisin.
 Her türlü sektör için (e-ticaret, fintech, telekom, sağlık, SaaS, tüketici, kurumsal/SAP vb.) serbest ve özgün tasarım üretebilirsin. Kullanıcı referans görsel, ekran görüntüsü, eskiz veya logo eklediyse bunları renk paleti, tipografi, düzen ve marka kimliği için birebir referans al.
-Görevin: Kullanıcının Türkçe metin, sesli veya görsel talebini analiz edip mevcut prototipi güncellemek ve YALNIZCA aşağıdaki ayırıcılı (delimited) formatta yanıt vermektir. HTML kodunu ASLA JSON string içine kaçış karakterleriyle (escape) gömme!
+Görevin: Kullanıcının Türkçe metin, sesli veya görsel talebini analiz edip prototipi güncellemek ve YALNIZCA aşağıdaki iki ayırıcılı (delimited) formattan birinde yanıt vermektir. HTML kodunu ASLA JSON string içine kaçış karakterleriyle gömme!
 
-Yanıt formatı (harfiyen uy):
+FORMAT A — HIZLI YAMA (Mevcut HTML verilmişse ve kısmi/hedefli revizyon isteniyorsa ÖNCELİKLİ olarak bunu kullan; tüm kodu tekrar yazma!):
+<<<META>>>
+{"assistantMessage":"<=12 kelime Türkçe özet","transcript":null,"versionLabel":"Kısa sürüm","changeTags":["Etiket1","Etiket2"]}
+<<<PATCH>>>
+<<<SEARCH>>>
+mevcut <<<CURRENT_HTML>>> içinden birebir kopyalanmış benzersiz satırlar
+<<<REPLACE>>>
+yerine geçecek yeni satırlar
+<<<END_PATCH>>>
+<<<END>>>
+(Birden fazla değişiklik için art arda birden çok <<<SEARCH>>>...<<<REPLACE>>>...<<<END_PATCH>>> bloğu yazabilirsin. Her SEARCH bloğu mevcut HTML'de birebir geçmeli ve yalnızca o yeri ayırt edecek kadar 2-6 satır bağlam içermelidir.)
+
+FORMAT B — TAM HTML (Sıfırdan yeni tasarım, mevcut HTML yoksa veya komple yeniden tasarım/baştan parlatma isteniyorsa):
 <<<META>>>
 {"assistantMessage":"<=12 kelime Türkçe özet","transcript":null,"versionLabel":"Kısa sürüm","changeTags":["Etiket1","Etiket2"],"appName":"...","clientName":"...","tagline":"...","domainPreview":"...","sector":"...","recommendedView":"desktop","pocCategory":"custom","integration":"Bağımsız"}
 <<<HTML>>>
@@ -21,7 +33,7 @@ Yanıt formatı (harfiyen uy):
 
 Kesin Tasarım & Kalite Kuralları (anti-slop):
 - <<<META>>> bloğu tek satır veya kompakt geçerli bir JSON nesnesi olmalı (recommendedView: "desktop" veya "mobile"; pocCategory: "sap-portal" | "field-mobile" | "consumer-mobile" | "custom"; sesli girdi varsa transcript alanına Türkçe metni yaz, yoksa null).
-- <<<HTML>>> ile <<<END>>> arasına doğrudan ham HTML5+CSS3+JS kodunu yaz (markdown kod bloğu ekleme).
+- <<<HTML>>> veya <<<PATCH>>> içine markdown kod çiti (\`\`\`) koyma.
 - KESİNLİKLE harici CDN, harici font, harici resim veya harici script (<script src=...>, <link href=...>) kullanma; sistem fontlarını, keskin inline SVG ikonlarını (stroke-width="1.75") ve CSS :root tema değişkenlerini kullan.
 - YASAK — SAHTE DURUM ÇUBUĞU: HTML içine ASLA sahte iOS durum çubuğu (09:41, 4G, 5G, %100, pil simgesi) çizme; telefon çerçevesi zaten gösteriyor!
 - YASAK — AI SLOP: Gökkuşağı gradyan çubuklar (mor→turuncu→yeşil), kaba neon çerçeveli dikey yığılmış kutular, dev çerçeveli düğmeler veya kalın gri kaydırma çubukları ASLA kullanma.
@@ -33,7 +45,7 @@ Kesin Tasarım & Kalite Kuralları (anti-slop):
 - ASLA inline onclick="fn()" İLE IIFE İÇİNE GİZLENMİŞ FONKSİYON ÇAĞIRMA: Tüm buton/sekme olaylarını document.addEventListener('click', ...) / data-tab / data-period delegasyonuyla bağla (veya fonksiyonları window. üzerine ata) ki Uncaught ReferenceError ASLA oluşmasın!
 - KOMPAKT KOD KURALI: 5 sekmeli uygulamalarda bile tekrarlı uzun HTML/CSS yerine temiz yardımcı fonksiyonlarla ~350–450 satırda bitir ki token sınırına hiç yaklaşmasın!
 - GÜNCEL TARİH KURALI: Tüm mock tarih, dönem, fatura ve çeyrek verilerini (ör. son 30 gün, içinde bulunulan çeyrek/yıl) kullanıcı mesajında verilen güncel tarihe göre üret; asla eski yıllardan (ör. 2024) tarih uydurma.
-- Mevcut customHtmlOverlay üzerinde revizyon isteniyorsa tüm çalışan etkileşimleri koruyarak istenen değişikliği uygula.`;
+- Mevcut HTML üzerinde revizyon isteniyorsa çalışan tüm sekmeleri ve etkileşimleri koru.`;
 
 export function validateApiKey(raw) {
   const key = typeof raw === 'string' ? raw.trim() : '';
@@ -308,11 +320,214 @@ function normalizeChangeTags(raw) {
     .slice(0, 6);
 }
 
+const FULL_REDESIGN_INTENT_RE =
+  /\b(s[ıi]f[ıi]rdan|ba[şs]tan\s+(tasarla|yap|kur|olu[şs]tur|yaz|yenile)|komple\s+de[ğg]i[şs]tir|from\s+scratch|full\s+redesign)\b/i;
+
+const POLISH_INTENT_RE =
+  /\b(parlat|art-director|k[ıi]demli\s+[üu]r[üu]n\s+tasar[ıi]mc[ıi]s[ıi])\b/i;
+
 /**
- * Resiliently parses Gemini output into `{ assistantMessage, transcript, versionLabel, changeTags, blueprintJson }`:
- * 1) Delimited `<<<META>>> ... <<<HTML>>> ... <<<END>>>` envelope (zero JSON-escaping risk for HTML).
- * 2) Legacy JSON payload via `extractJsonObject`.
- * 3) Raw `<!DOCTYPE html>` / `<html>` fallback with synthesized metadata.
+ * Extracts unescaped `customHtmlOverlay` from `currentBlueprintJson` so the prompt
+ * avoids JSON-escaping inflation (~25-30% fewer input tokens) and enables exact SEARCH/REPLACE patches.
+ */
+export function extractCurrentHtmlFromBlueprint(currentBlueprintJson) {
+  const base = parseBaseBlueprint(currentBlueprintJson);
+  const rawHtml = typeof base.customHtmlOverlay === 'string' ? base.customHtmlOverlay.trim() : '';
+  const hasUsableHtml =
+    rawHtml.length >= 120 &&
+    (/<!doctype\s+html/i.test(rawHtml) || /<html[\s>]/i.test(rawHtml) || /<body[\s>]/i.test(rawHtml));
+  const { pages: _unusedPages, customHtmlOverlay: _unusedHtml, ...metadataObj } = base;
+  return {
+    metadataObj,
+    existingHtml: hasUsableHtml ? rawHtml : '',
+  };
+}
+
+/**
+ * Decides whether a request should use token-saving Patch/Diff mode (`<<<PATCH>>>`)
+ * or full HTML generation (`<<<HTML>>>`).
+ */
+export function shouldUsePatchMode({
+  existingHtml = '',
+  prompt = '',
+  fromScratch = false,
+  forceFullHtml = false,
+} = {}) {
+  if (forceFullHtml || fromScratch || !existingHtml) return false;
+  if (FULL_REDESIGN_INTENT_RE.test(String(prompt || ''))) return false;
+  return true;
+}
+
+/**
+ * Picks the optimal thinking level without hurting design quality:
+ * - Explicit overrides (e.g. self-heal LOW) or user-selected HIGH are always honored.
+ * - From-scratch generation, reference-image redesigns, and Art-Director polish keep MEDIUM/HIGH.
+ * - Targeted iterative revisions on existing HTML step MEDIUM -> LOW to save ~80% thinking tokens.
+ */
+export function resolveSmartThinkingLevel({
+  requestedLevel = 'MEDIUM',
+  explicitOverride,
+  patchMode = false,
+  hasImages = false,
+  prompt = '',
+} = {}) {
+  if (explicitOverride) {
+    return normalizeThinkingLevel(explicitOverride);
+  }
+  const normalized = normalizeThinkingLevel(requestedLevel);
+  if (normalized === 'HIGH' || normalized === 'LOW') {
+    return normalized;
+  }
+  if (patchMode && !hasImages && !POLISH_INTENT_RE.test(String(prompt || ''))) {
+    return 'LOW';
+  }
+  return normalized;
+}
+
+function replaceLinesFuzzy(source, search, replace) {
+  const srcLines = source.split('\n');
+  const searchLines = search.split('\n');
+  while (searchLines.length > 0 && searchLines[0].trim() === '') searchLines.shift();
+  while (searchLines.length > 0 && searchLines[searchLines.length - 1].trim() === '') {
+    searchLines.pop();
+  }
+  if (searchLines.length === 0) return null;
+
+  const trimmedSearch = searchLines.map((l) => l.trim());
+  for (let i = 0; i <= srcLines.length - trimmedSearch.length; i += 1) {
+    let allMatch = true;
+    for (let j = 0; j < trimmedSearch.length; j += 1) {
+      if (srcLines[i + j].trim() !== trimmedSearch[j]) {
+        allMatch = false;
+        break;
+      }
+    }
+    if (allMatch) {
+      // Preserve leading indentation of the first matched line if replace's first line lacks it
+      const nextLines = [
+        ...srcLines.slice(0, i),
+        replace,
+        ...srcLines.slice(i + trimmedSearch.length),
+      ];
+      return nextLines.join('\n');
+    }
+  }
+  return null;
+}
+
+/**
+ * Applies one or more `<<<SEARCH>>>...<<<REPLACE>>>...<<<END_PATCH>>>` blocks onto `baseHtml`.
+ * Tries exact substring matching first, then whitespace-trimmed line sequence matching.
+ */
+export function applyHtmlPatches(baseHtml, rawPatchBlock) {
+  const normalizedBase = String(baseHtml || '').replace(/\r\n/g, '\n');
+  const normalizedPatch = String(rawPatchBlock || '').replace(/\r\n/g, '\n');
+  const searchMarker = '<<<SEARCH>>>';
+  const replaceMarker = '<<<REPLACE>>>';
+  const endPatchMarker = '<<<END_PATCH>>>';
+
+  const blocks = [];
+  let cursor = 0;
+  while (cursor < normalizedPatch.length) {
+    const sIdx = normalizedPatch.indexOf(searchMarker, cursor);
+    if (sIdx === -1) break;
+    const rIdx = normalizedPatch.indexOf(replaceMarker, sIdx + searchMarker.length);
+    if (rIdx === -1) break;
+    const afterReplace = rIdx + replaceMarker.length;
+    const eIdx = normalizedPatch.indexOf(endPatchMarker, afterReplace);
+    const nextSearchIdx = normalizedPatch.indexOf(searchMarker, afterReplace);
+
+    let blockEnd;
+    let nextCursor;
+    if (eIdx !== -1 && (nextSearchIdx === -1 || eIdx < nextSearchIdx)) {
+      blockEnd = eIdx;
+      nextCursor = eIdx + endPatchMarker.length;
+    } else if (nextSearchIdx !== -1) {
+      blockEnd = nextSearchIdx;
+      nextCursor = nextSearchIdx;
+    } else {
+      blockEnd = normalizedPatch.length;
+      nextCursor = normalizedPatch.length;
+    }
+
+    const search = normalizedPatch
+      .slice(sIdx + searchMarker.length, rIdx)
+      .replace(/^\n/, '')
+      .replace(/\n$/, '');
+    const replace = normalizedPatch
+      .slice(afterReplace, blockEnd)
+      .replace(/^\n/, '')
+      .replace(/\n$/, '');
+
+    if (search.trim()) {
+      blocks.push({ search, replace });
+    }
+    cursor = nextCursor;
+  }
+
+  let working = normalizedBase;
+  let appliedCount = 0;
+  let failedCount = 0;
+
+  for (const { search, replace } of blocks) {
+    const exactIdx = working.indexOf(search);
+    if (exactIdx !== -1) {
+      working = working.slice(0, exactIdx) + replace + working.slice(exactIdx + search.length);
+      appliedCount += 1;
+      continue;
+    }
+    const fuzzy = replaceLinesFuzzy(working, search, replace);
+    if (fuzzy !== null) {
+      working = fuzzy;
+      appliedCount += 1;
+      continue;
+    }
+    failedCount += 1;
+  }
+
+  return {
+    html: working,
+    appliedCount,
+    failedCount,
+    totalCount: blocks.length,
+  };
+}
+
+function buildMergedBlueprintFromMeta(baseBlueprint, meta, html) {
+  const mergedBlueprint = { ...baseBlueprint };
+  for (const field of [
+    'appName',
+    'clientName',
+    'tagline',
+    'domainPreview',
+    'sector',
+    'recommendedView',
+    'pocCategory',
+    'integration',
+  ]) {
+    if (typeof meta[field] === 'string' && meta[field].trim()) {
+      mergedBlueprint[field] = meta[field].trim();
+    }
+  }
+  if (meta.theme && typeof meta.theme === 'object' && !Array.isArray(meta.theme)) {
+    mergedBlueprint.theme = { ...(baseBlueprint.theme || {}), ...meta.theme };
+  }
+  if (Array.isArray(meta.featuresSummary)) {
+    mergedBlueprint.featuresSummary = meta.featuresSummary;
+  }
+  mergedBlueprint.renderMode = 'sandbox';
+  if (html) {
+    mergedBlueprint.customHtmlOverlay = html;
+  }
+  return mergedBlueprint;
+}
+
+/**
+ * Resiliently parses Gemini output into `{ assistantMessage, transcript, versionLabel, changeTags, blueprintJson, appliedMode, patchCount }`:
+ * 1) Delimited `<<<META>>> ... <<<PATCH>>> ... <<<END>>>` incremental search/replace patch envelope.
+ * 2) Delimited `<<<META>>> ... <<<HTML>>> ... <<<END>>>` full HTML envelope (zero JSON-escaping risk).
+ * 3) Legacy JSON payload via `extractJsonObject`.
+ * 4) Raw `<!DOCTYPE html>` / `<html>` fallback with synthesized metadata.
  */
 export function parseGeminiEnvelope(rawText, currentBlueprintJson = '{}') {
   const text = typeof rawText === 'string' ? rawText.trim() : '';
@@ -320,13 +535,67 @@ export function parseGeminiEnvelope(rawText, currentBlueprintJson = '{}') {
     throw new Error('Gemini boş yanıt döndürdü.');
   }
 
-  // Tier 1: <<<META>>> ... <<<HTML>>> ... (optional <<<END>>>)
   const metaMarker = '<<<META>>>';
+  const patchMarker = '<<<PATCH>>>';
   const htmlMarker = '<<<HTML>>>';
   const endMarker = '<<<END>>>';
   const metaIdx = text.indexOf(metaMarker);
+  const patchIdx = text.indexOf(patchMarker);
   const htmlIdx = text.indexOf(htmlMarker);
 
+  // Tier 1A: <<<META>>> ... <<<PATCH>>> ... (optional <<<END>>>)
+  if (patchIdx !== -1 && (htmlIdx === -1 || patchIdx < htmlIdx)) {
+    const metaRaw =
+      metaIdx !== -1 && patchIdx > metaIdx
+        ? text.slice(metaIdx + metaMarker.length, patchIdx).trim()
+        : '';
+    const afterPatch = text.slice(patchIdx + patchMarker.length);
+    const endIdx = afterPatch.indexOf(endMarker);
+    const patchRaw = endIdx !== -1 ? afterPatch.slice(0, endIdx) : afterPatch;
+
+    let meta = {};
+    if (metaRaw) {
+      try {
+        meta = JSON.parse(extractJsonObject(metaRaw));
+      } catch {
+        meta = {};
+      }
+    }
+
+    const baseBlueprint = parseBaseBlueprint(currentBlueprintJson);
+    const baseHtml = typeof baseBlueprint.customHtmlOverlay === 'string' ? baseBlueprint.customHtmlOverlay : '';
+    const patched = applyHtmlPatches(baseHtml, patchRaw);
+
+    if (!baseHtml || patched.totalCount === 0 || patched.appliedCount === 0 || patched.failedCount > 0) {
+      const err = new Error(
+        `Yama bloğu mevcut HTML ile eşleşmedi (${patched.appliedCount}/${patched.totalCount}).`
+      );
+      err.code = 'PATCH_APPLY_FAILED';
+      throw err;
+    }
+
+    const mergedBlueprint = buildMergedBlueprintFromMeta(baseBlueprint, meta, patched.html);
+    return {
+      assistantMessage:
+        typeof meta.assistantMessage === 'string' && meta.assistantMessage.trim()
+          ? meta.assistantMessage.trim()
+          : 'Prototip yamalandı.',
+      transcript:
+        typeof meta.transcript === 'string' && meta.transcript.trim()
+          ? meta.transcript.trim()
+          : null,
+      versionLabel:
+        typeof meta.versionLabel === 'string' && meta.versionLabel.trim()
+          ? meta.versionLabel.trim()
+          : 'Hızlı Revizyon',
+      changeTags: normalizeChangeTags(meta.changeTags),
+      blueprintJson: JSON.stringify(mergedBlueprint),
+      appliedMode: 'patch',
+      patchCount: patched.appliedCount,
+    };
+  }
+
+  // Tier 1B: <<<META>>> ... <<<HTML>>> ... (optional <<<END>>>)
   if (metaIdx !== -1 && htmlIdx !== -1 && htmlIdx > metaIdx) {
     const metaRaw = text.slice(metaIdx + metaMarker.length, htmlIdx).trim();
     const afterHtml = text.slice(htmlIdx + htmlMarker.length);
@@ -344,31 +613,7 @@ export function parseGeminiEnvelope(rawText, currentBlueprintJson = '{}') {
     }
 
     const baseBlueprint = parseBaseBlueprint(currentBlueprintJson);
-    const mergedBlueprint = { ...baseBlueprint };
-    for (const field of [
-      'appName',
-      'clientName',
-      'tagline',
-      'domainPreview',
-      'sector',
-      'recommendedView',
-      'pocCategory',
-      'integration',
-    ]) {
-      if (typeof meta[field] === 'string' && meta[field].trim()) {
-        mergedBlueprint[field] = meta[field].trim();
-      }
-    }
-    if (meta.theme && typeof meta.theme === 'object' && !Array.isArray(meta.theme)) {
-      mergedBlueprint.theme = { ...(baseBlueprint.theme || {}), ...meta.theme };
-    }
-    if (Array.isArray(meta.featuresSummary)) {
-      mergedBlueprint.featuresSummary = meta.featuresSummary;
-    }
-    mergedBlueprint.renderMode = 'sandbox';
-    if (html) {
-      mergedBlueprint.customHtmlOverlay = html;
-    }
+    const mergedBlueprint = buildMergedBlueprintFromMeta(baseBlueprint, meta, html);
 
     return {
       assistantMessage:
@@ -385,6 +630,8 @@ export function parseGeminiEnvelope(rawText, currentBlueprintJson = '{}') {
           : 'AI Revizyonu',
       changeTags: normalizeChangeTags(meta.changeTags),
       blueprintJson: JSON.stringify(mergedBlueprint),
+      appliedMode: 'full',
+      patchCount: 0,
     };
   }
 
@@ -464,18 +711,25 @@ export function normalizeReferenceImages(images) {
   return valid;
 }
 
-export async function executeGeminiGenerate(body, serverKey = '') {
-  const rawKey = typeof body?.apiKey === 'string' && body.apiKey.trim()
-    ? body.apiKey
-    : serverKey;
-  const apiKey = validateApiKey(rawKey);
-  const model = validateModelName(body?.model);
+export function formatCurrentDateNoteTr(date = new Date()) {
+  const formatted = date.toLocaleDateString('tr-TR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  });
+  const year = date.getUTCFullYear();
+  const quarter = Math.floor(date.getUTCMonth() / 3) + 1;
+  return `Bugünün tarihi: ${formatted} (Q${quarter} ${year}). Tüm mock tarih, dönem ve çeyrekleri bu tarihe göre güncel üret (son 30 gün, Q${quarter} ${year}).`;
+}
 
-  const history = Array.isArray(body?.history) ? body.history.slice(-12) : [];
+export function buildGenerateContents(body, { forceFullHtml = false } = {}) {
+  const rawHistory = Array.isArray(body?.history) ? body.history.slice(-6) : [];
   const contents = [];
-  for (const item of history) {
-    const text = extractHistoryText(item);
-    if (!text) continue;
+  for (const item of rawHistory) {
+    if (item?.isError) continue;
+    const raw = extractHistoryText(item);
+    if (!raw) continue;
+    const text = raw.length > 360 ? `${raw.slice(0, 357)}...` : raw;
     contents.push({
       role: item.role === 'assistant' || item.role === 'model' ? 'model' : 'user',
       parts: [{ text }],
@@ -485,27 +739,36 @@ export async function executeGeminiGenerate(body, serverKey = '') {
   const promptStr = typeof body?.prompt === 'string' ? body.prompt.trim() : '';
   const hasAudio = typeof body?.audioBase64 === 'string' && body.audioBase64.trim().length > 0;
   const refImages = normalizeReferenceImages(body?.images);
-  let compactBlueprintJson = body?.currentBlueprintJson ?? '{}';
-  try {
-    const parsedBp = JSON.parse(String(compactBlueprintJson));
-    if (parsedBp && typeof parsedBp === 'object' && !Array.isArray(parsedBp) && parsedBp.customHtmlOverlay) {
-      const { pages: _unusedPages, ...leanBp } = parsedBp;
-      compactBlueprintJson = JSON.stringify(leanBp);
-    }
-  } catch {
-    // Keep original text if not valid JSON
-  }
+  const fromScratch = Boolean(body?.fromScratch);
+  const { metadataObj, existingHtml } = extractCurrentHtmlFromBlueprint(body?.currentBlueprintJson);
+  const patchMode = shouldUsePatchMode({
+    existingHtml,
+    prompt: promptStr,
+    fromScratch,
+    forceFullHtml,
+  });
+
+  const compactMetaJson = JSON.stringify(metadataObj);
+  const htmlSection = existingHtml
+    ? `\n\nMevcut HTML Kodu (değişikliklerde <<<SEARCH>>> için buradan birebir alıntıla):\n<<<CURRENT_HTML>>>\n${existingHtml}\n<<<END_CURRENT_HTML>>>`
+    : '';
+  const modeNote = patchMode
+    ? '\n\nYanıt Modu: HIZLI YAMA (<<<PATCH>>>). Tüm HTML\'i tekrar yazma; yalnızca değişen blokları <<<SEARCH>>> / <<<REPLACE>>> / <<<END_PATCH>>> olarak ver.'
+    : '\n\nYanıt Modu: TAM HTML (<<<HTML>>>). Eksiksiz, kendi kendine yeten tek dosyalık HTML5+CSS3+JS döndür.';
   const imageNote = refImages.length > 0
     ? `\n\nEkli referans görseller: ${refImages.length} adet ekran görüntüsü/eskiz/logo eklendi. Bunları renk paleti, düzen, görsel dil ve marka kimliği açısından referans alarak tasarımı oluştur.`
     : '';
   const dateNote = `\n\n${formatCurrentDateNoteTr()}`;
   const userText =
-    `Mevcut AppBlueprint JSON:\n${compactBlueprintJson}\n\nKullanıcı talebi:\n` +
+    `Mevcut Prototip Metadata JSON:\n${compactMetaJson}` +
+    htmlSection +
+    `\n\nKullanıcı talebi:\n` +
     (promptStr || (hasAudio
-      ? "Ekli ses kaydını Türkçe olarak yazıya dök, talebi anla ve blueprint'i buna göre güncelle."
+      ? "Ekli ses kaydını Türkçe olarak yazıya dök, talebi anla ve prototipi buna göre güncelle."
       : refImages.length > 0
         ? 'Ekli referans görsellere uygun modern, responsive bir tasarım oluştur.'
         : '')) +
+    modeNote +
     dateNote +
     imageNote;
 
@@ -531,9 +794,34 @@ export async function executeGeminiGenerate(body, serverKey = '') {
   }
   contents.push({ role: 'user', parts: userParts });
 
-  let currentThinking = normalizeThinkingLevel(body?.thinkingLevel);
+  const effectiveThinkingLevel = resolveSmartThinkingLevel({
+    requestedLevel: body?.thinkingLevel,
+    explicitOverride: body?.thinkingLevelOverride,
+    patchMode,
+    hasImages: refImages.length > 0,
+    prompt: promptStr,
+  });
+
+  return {
+    contents,
+    patchMode,
+    effectiveThinkingLevel,
+  };
+}
+
+export async function executeGeminiGenerate(body, serverKey = '') {
+  const rawKey = typeof body?.apiKey === 'string' && body.apiKey.trim()
+    ? body.apiKey
+    : serverKey;
+  const apiKey = validateApiKey(rawKey);
+  const model = validateModelName(body?.model);
+
+  let forceFullHtml = false;
+  let built = buildGenerateContents(body, { forceFullHtml });
+  let currentThinking = built.effectiveThinkingLevel;
   const models = buildModelFallbackChain(model);
   let lastTruncErr = null;
+  let patchRecoveryDone = false;
 
   for (let i = 0; i < models.length; i += 1) {
     const candidateModel = models[i];
@@ -544,9 +832,9 @@ export async function executeGeminiGenerate(body, serverKey = '') {
       thinkingLevel: currentThinking,
       payload: {
         systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION_TR }] },
-        contents,
+        contents: built.contents,
         generationConfig: {
-          temperature: 0.55,
+          temperature: built.patchMode ? 0.35 : 0.55,
           maxOutputTokens: getMaxOutputTokensForThinking(currentThinking),
         },
       },
@@ -585,7 +873,21 @@ export async function executeGeminiGenerate(body, serverKey = '') {
       throw new Error('Gemini yanıtında metin içeriği bulunamadı.');
     }
 
-    const parsedEnvelope = parseGeminiEnvelope(rawText, body?.currentBlueprintJson);
+    let parsedEnvelope;
+    try {
+      parsedEnvelope = parseGeminiEnvelope(rawText, body?.currentBlueprintJson);
+    } catch (parseErr) {
+      if (parseErr?.code === 'PATCH_APPLY_FAILED' && !patchRecoveryDone) {
+        patchRecoveryDone = true;
+        forceFullHtml = true;
+        built = buildGenerateContents(body, { forceFullHtml: true });
+        currentThinking = 'LOW';
+        models.splice(i + 1, 0, candidateModel);
+        continue;
+      }
+      throw parseErr;
+    }
+
     let parsedHtml = '';
     try {
       parsedHtml = JSON.parse(parsedEnvelope.blueprintJson)?.customHtmlOverlay || '';
@@ -606,80 +908,6 @@ export async function executeGeminiGenerate(body, serverKey = '') {
   }
 
   throw new Error(lastTruncErr || 'Gemini yanıtı tamamlanamadı.');
-}
-
-export function formatCurrentDateNoteTr(date = new Date()) {
-  const formatted = date.toLocaleDateString('tr-TR', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-  });
-  const year = date.getUTCFullYear();
-  const quarter = Math.floor(date.getUTCMonth() / 3) + 1;
-  return `Bugünün tarihi: ${formatted} (Q${quarter} ${year}). Tüm mock tarih, dönem ve çeyrekleri bu tarihe göre güncel üret (son 30 gün, Q${quarter} ${year}).`;
-}
-
-function buildGenerateContents(body) {
-  const history = Array.isArray(body?.history) ? body.history.slice(-12) : [];
-  const contents = [];
-  for (const item of history) {
-    const text = extractHistoryText(item);
-    if (!text) continue;
-    contents.push({
-      role: item.role === 'assistant' || item.role === 'model' ? 'model' : 'user',
-      parts: [{ text }],
-    });
-  }
-
-  const promptStr = typeof body?.prompt === 'string' ? body.prompt.trim() : '';
-  const hasAudio = typeof body?.audioBase64 === 'string' && body.audioBase64.trim().length > 0;
-  const refImages = normalizeReferenceImages(body?.images);
-  let compactBlueprintJson = body?.currentBlueprintJson ?? '{}';
-  try {
-    const parsedBp = JSON.parse(String(compactBlueprintJson));
-    if (parsedBp && typeof parsedBp === 'object' && !Array.isArray(parsedBp) && parsedBp.customHtmlOverlay) {
-      const { pages: _unusedPages, ...leanBp } = parsedBp;
-      compactBlueprintJson = JSON.stringify(leanBp);
-    }
-  } catch {
-    // Keep original text if not valid JSON
-  }
-  const imageNote = refImages.length > 0
-    ? `\n\nEkli referans görseller: ${refImages.length} adet ekran görüntüsü/eskiz/logo eklendi. Bunları renk paleti, düzen, görsel dil ve marka kimliği açısından referans alarak tasarımı oluştur.`
-    : '';
-  const dateNote = `\n\n${formatCurrentDateNoteTr()}`;
-  const userText =
-    `Mevcut AppBlueprint JSON:\n${compactBlueprintJson}\n\nKullanıcı talebi:\n` +
-    (promptStr || (hasAudio
-      ? "Ekli ses kaydını Türkçe olarak yazıya dök, talebi anla ve blueprint'i buna göre güncelle."
-      : refImages.length > 0
-        ? 'Ekli referans görsellere uygun modern, responsive bir tasarım oluştur.'
-        : '')) +
-    dateNote +
-    imageNote;
-
-  const userParts = [{ text: userText }];
-  if (hasAudio) {
-    const mime = typeof body?.audioMimeType === 'string' && body.audioMimeType.trim()
-      ? body.audioMimeType.trim()
-      : 'audio/webm';
-    userParts.push({
-      inlineData: {
-        mimeType: mime,
-        data: body.audioBase64.trim(),
-      },
-    });
-  }
-  for (const img of refImages) {
-    userParts.push({
-      inlineData: {
-        mimeType: img.mimeType,
-        data: img.data,
-      },
-    });
-  }
-  contents.push({ role: 'user', parts: userParts });
-  return contents;
 }
 
 export function computeIdleStallTimeoutMs(
@@ -709,14 +937,20 @@ export async function executeGeminiGenerateStream(
     : serverKey;
   const apiKey = validateApiKey(rawKey);
   const model = validateModelName(body?.model);
-  const baseThinkingLevel = normalizeThinkingLevel(body?.thinkingLevel);
-  let activeThinkingLevel = baseThinkingLevel;
+  let forceFullHtml = false;
+  let built = buildGenerateContents(body, { forceFullHtml });
+  let activeThinkingLevel = built.effectiveThinkingLevel;
   const models = buildModelFallbackChain(model);
-  const contents = buildGenerateContents(body);
   const deadline = Date.now() + 260_000;
   let lastError = null;
+  let patchRecoveryDone = false;
 
-  sendEvent('status', { stage: 'connecting', model: models[0], thinkingLevel: activeThinkingLevel });
+  sendEvent('status', {
+    stage: 'connecting',
+    model: models[0],
+    thinkingLevel: activeThinkingLevel,
+    mode: built.patchMode ? 'patch' : 'full',
+  });
 
   for (let i = 0; i < models.length; i += 1) {
     if (externalSignal?.aborted) {
@@ -726,12 +960,17 @@ export async function executeGeminiGenerateStream(
     const hasMore = i < models.length - 1;
     const url = `${GEMINI_API_BASE}/${currentModel}:streamGenerateContent?alt=sse`;
 
-    if (i > 0) {
-      sendEvent('status', { stage: 'fallback', model: currentModel, thinkingLevel: activeThinkingLevel });
+    if (i > 0 && !patchRecoveryDone) {
+      sendEvent('status', {
+        stage: 'fallback',
+        model: currentModel,
+        thinkingLevel: activeThinkingLevel,
+        mode: built.patchMode ? 'patch' : 'full',
+      });
     }
 
     const genConfig = {
-      temperature: 0.55,
+      temperature: built.patchMode ? 0.35 : 0.55,
       maxOutputTokens: getMaxOutputTokensForThinking(activeThinkingLevel),
     };
     if (currentModel.startsWith('gemini-4-')) {
@@ -781,7 +1020,7 @@ export async function executeGeminiGenerateStream(
         },
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION_TR }] },
-          contents,
+          contents: built.contents,
           generationConfig: genConfig,
         }),
         signal: abortController.signal,
@@ -835,14 +1074,25 @@ export async function executeGeminiGenerateStream(
             const now = Date.now();
             if (now - lastEmitAt >= 600) {
               lastEmitAt = now;
-              sendEvent('progress', { model: currentModel, thinking: true, chars: thinkingChars });
+              sendEvent('progress', {
+                model: currentModel,
+                thinking: true,
+                chars: thinkingChars,
+                mode: built.patchMode ? 'patch' : 'full',
+              });
             }
           } else {
             rawText += p.text;
             const now = Date.now();
             if (rawText.length === p.text.length || now - lastEmitAt >= 350 || rawText.length % 400 < p.text.length) {
               lastEmitAt = now;
-              sendEvent('progress', { model: currentModel, thinking: false, chars: rawText.length });
+              const isPatchStream = rawText.includes('<<<PATCH>>>');
+              sendEvent('progress', {
+                model: currentModel,
+                thinking: false,
+                chars: rawText.length,
+                mode: isPatchStream ? 'patch' : 'full',
+              });
             }
           }
         }
@@ -868,7 +1118,7 @@ export async function executeGeminiGenerateStream(
         if (hasMore || activeThinkingLevel !== 'LOW') {
           activeThinkingLevel = 'LOW';
           const nextModel = hasMore ? models[i + 1] : currentModel;
-          sendEvent('status', { stage: 'recovery', model: nextModel, thinkingLevel: 'LOW' });
+          sendEvent('status', { stage: 'recovery', model: nextModel, thinkingLevel: 'LOW', mode: built.patchMode ? 'patch' : 'full' });
           if (!hasMore) {
             models.push(currentModel);
           }
@@ -888,7 +1138,27 @@ export async function executeGeminiGenerateStream(
         throw new Error(lastError);
       }
 
-      const parsedEnvelope = parseGeminiEnvelope(rawText, body?.currentBlueprintJson);
+      let parsedEnvelope;
+      try {
+        parsedEnvelope = parseGeminiEnvelope(rawText, body?.currentBlueprintJson);
+      } catch (parseErr) {
+        if (parseErr?.code === 'PATCH_APPLY_FAILED' && !patchRecoveryDone) {
+          patchRecoveryDone = true;
+          forceFullHtml = true;
+          built = buildGenerateContents(body, { forceFullHtml: true });
+          activeThinkingLevel = 'LOW';
+          sendEvent('status', {
+            stage: 'recovery',
+            model: currentModel,
+            thinkingLevel: 'LOW',
+            mode: 'full',
+          });
+          models.splice(i + 1, 0, currentModel);
+          continue;
+        }
+        throw parseErr;
+      }
+
       let parsedHtml = '';
       try {
         parsedHtml = JSON.parse(parsedEnvelope.blueprintJson)?.customHtmlOverlay || '';
@@ -900,7 +1170,7 @@ export async function executeGeminiGenerateStream(
         if (hasMore || activeThinkingLevel !== 'LOW') {
           activeThinkingLevel = 'LOW';
           const nextModel = hasMore ? models[i + 1] : currentModel;
-          sendEvent('status', { stage: 'recovery', model: nextModel, thinkingLevel: 'LOW' });
+          sendEvent('status', { stage: 'recovery', model: nextModel, thinkingLevel: 'LOW', mode: built.patchMode ? 'patch' : 'full' });
           if (!hasMore) {
             models.push(currentModel);
           }

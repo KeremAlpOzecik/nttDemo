@@ -11,6 +11,7 @@ interface SettingsModalProps {
   settings: StudioSettings;
   onSaveSettings: (next: StudioSettings) => void;
   firebaseStatus: 'connected' | 'local' | 'syncing';
+  effectiveFirebaseProjectId?: string;
   hasServerKey?: boolean;
 }
 
@@ -36,6 +37,7 @@ export function SettingsModal({
   settings,
   onSaveSettings,
   firebaseStatus,
+  effectiveFirebaseProjectId,
   hasServerKey = false,
 }: SettingsModalProps) {
   const [activeTab, setActiveTab] = useState<TabId>('gemini');
@@ -292,7 +294,7 @@ export function SettingsModal({
                       Durum:{' '}
                       <strong className={firebaseStatus === 'connected' ? 'text-emerald-400' : 'text-zinc-300'}>
                         {firebaseStatus === 'connected'
-                          ? `Bağlı (${settings.firebaseConfig?.projectId})`
+                          ? `Bağlı (${effectiveFirebaseProjectId || settings.firebaseConfig?.projectId || 'Bulut'})`
                           : 'Yerel'}
                       </strong>
                     </span>
@@ -329,31 +331,6 @@ export function SettingsModal({
                       <span>{firebaseError}</span>
                     </div>
                   )}
-
-                  <div>
-                    <label className="block text-xs font-medium text-zinc-300 mb-1.5">
-                      Kalite / Düşünme
-                    </label>
-                    <div className="grid grid-cols-3 gap-1.5 p-1 rounded-lg bg-[#09090b] border border-white/[0.1]">
-                      {THINKING_LEVELS.map((lvl) => {
-                        const active = thinkingLevel === lvl.id;
-                        return (
-                          <button
-                            key={lvl.id}
-                            type="button"
-                            onClick={() => setThinkingLevel(lvl.id)}
-                            className={`py-1.5 rounded-md text-xs font-medium transition cursor-pointer ${
-                              active
-                                ? 'bg-white/[0.12] text-zinc-100'
-                                : 'text-zinc-500 hover:text-zinc-300'
-                            }`}
-                          >
-                            {lvl.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
 
                   <div className="flex items-center gap-3">
                     <button

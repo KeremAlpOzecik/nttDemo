@@ -36,6 +36,7 @@ export interface GenerateRevisionResult {
   blueprint: AppBlueprint;
   usedDemoEngine: boolean;
   usedModel?: string;
+  appliedMode?: 'patch' | 'full';
 }
 
 export interface PresetCatalogEntry {
@@ -471,11 +472,11 @@ export async function generateBlueprintRevision(params: {
   }
 
   const mappedHistory = history
-    .filter((m) => m.role === 'user' || m.role === 'assistant')
-    .slice(-8)
+    .filter((m) => (m.role === 'user' || m.role === 'assistant') && !m.isError)
+    .slice(-6)
     .map((m) => ({
       role: m.role === 'user' ? ('user' as const) : ('model' as const),
-      text: m.transcript || m.content,
+      text: (m.transcript || m.content).slice(0, 360),
     }));
 
   const blueprintForPrompt = fromScratch
@@ -496,6 +497,8 @@ export async function generateBlueprintRevision(params: {
       apiKey: apiKey.trim(),
       model: model || DEFAULT_GEMINI_MODEL,
       thinkingLevel: effectiveThinkingLevel,
+      thinkingLevelOverride,
+      fromScratch,
       prompt: prompt.trim(),
       currentBlueprintJson: JSON.stringify(blueprintForPrompt),
       history: fromScratch ? [] : mappedHistory,
@@ -521,5 +524,6 @@ export async function generateBlueprintRevision(params: {
     blueprint: nextBlueprint,
     usedDemoEngine: false,
     usedModel: response.usedModel,
+    appliedMode: response.appliedMode,
   };
 }
