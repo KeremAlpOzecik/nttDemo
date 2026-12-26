@@ -417,6 +417,7 @@ export default function App() {
         durationSec?: number;
         images?: ReferenceImage[];
         fromScratch?: boolean;
+        thinkingLevelOverride?: ThinkingLevel;
       }
     ) => {
       if (isGenerating) return;
@@ -472,6 +473,7 @@ export default function App() {
           hasServerKey,
           model: settings.geminiModel,
           thinkingLevel: settings.thinkingLevel || 'MEDIUM',
+          thinkingLevelOverride: payload.thinkingLevelOverride,
           presets,
           audioBase64: payload.audioBase64,
           audioMimeType: payload.audioMimeType,
@@ -672,8 +674,10 @@ export default function App() {
   const handleSelfHealError = useCallback(
     (errorMsg: string) => {
       void runRevisionForTarget(activeProject, activeBlueprint, {
+        displayText: '🔧 Otomatik hata düzeltme',
         text: `Önizleme hatasını düzelt: ${errorMsg.slice(0, 120)}`,
         inputType: 'text',
+        thinkingLevelOverride: 'LOW',
       });
     },
     [activeBlueprint, activeProject, runRevisionForTarget]

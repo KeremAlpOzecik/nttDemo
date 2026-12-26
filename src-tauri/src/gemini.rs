@@ -27,6 +27,9 @@ Kesin Tasarım & Kalite Kuralları (anti-slop):
 - ZORUNLU MOBİL MİMARİ (<= 640px & Mobil POC): Kök düzen mutlaka height: 100dvh; display: flex; flex-direction: column; overflow: hidden; olmalı; içerik <main style="flex:1; overflow-y:auto;"> içinde akmalı ve alt navigasyon (<nav>) HER ZAMAN ekranın altında sabit ve görünür kalmalı (asla kaydırma altında kaybolmamalı!). İnce/gizli kaydırma çubuğu (scrollbar-width: thin) kullan.
   * Desktop sidebars <= 640px ekranlarda temiz üst başlık + yatay sekme çubuğu veya sabit alt navigasyona dönüşmelidir; tablolar overflow-x: auto sarmalayıcı içinde olmalı ve document.documentElement.scrollWidth <= window.innerWidth kuralı her zaman sağlanmalıdır.
 - ZORUNLU VERİ AYRIŞTIRMA: <script> bloğunun en başında tüm mock verileri window.__APP_DATA__ = window.__APP_DATA__ || { ... }; tek bir temiz nesne içinde topla, tüm arayüzü bir render() fonksiyonu içinden bu nesneyi okuyarak çiz ve window.addEventListener('tasarlayantt:data', () => render()); dinleyicisini ekle (böylece export sonrası gerçek API/SAP verisi yüklendiğinde ekran anında güncellenir!).
+- ASLA <main> ALANINI BOŞ BIRAKMA: İlk sekmenin gerçek KPI kartları, grafikleri ve tablosu doğrudan ilk HTML iskeletinde görünür olsun (JS sadece sekme geçişi, filtreleme ve etkileşimi yönetsin!).
+- ASLA inline onclick="fn()" İLE IIFE İÇİNE GİZLENMİŞ FONKSİYON ÇAĞIRMA: Tüm buton/sekme olaylarını document.addEventListener('click', ...) / data-tab / data-period delegasyonuyla bağla (veya fonksiyonları window. üzerine ata) ki Uncaught ReferenceError ASLA oluşmasın!
+- KOMPAKT KOD KURALI: 5 sekmeli uygulamalarda bile tekrarlı uzun HTML/CSS yerine temiz yardımcı fonksiyonlarla ~350–450 satırda bitir ki token sınırına hiç yaklaşmasın!
 - GÜNCEL TARİH KURALI: Tüm mock tarih, dönem, fatura ve çeyrek verilerini (ör. son 30 gün, içinde bulunulan çeyrek/yıl) kullanıcı mesajında verilen güncel tarihe göre üret; asla eski yıllardan (ör. 2024) tarih uydurma.
 - Mevcut customHtmlOverlay üzerinde revizyon isteniyorsa tüm çalışan etkileşimleri koruyarak istenen değişikliği uygula."#;
 
@@ -601,11 +604,18 @@ fn normalize_thinking_level(raw: Option<&str>) -> &'static str {
 }
 
 fn max_output_tokens_for_thinking(thinking_level: &str) -> u32 {
-    if thinking_level == "HIGH" {
-        32768
-    } else {
-        16384
+    match thinking_level {
+        "HIGH" => 65536,
+        "MEDIUM" => 32768,
+        _ => 24576,
     }
+}
+
+fn is_html_truncated(html: &str) -> bool {
+    let lower = html.to_ascii_lowercase();
+    let opens = lower.matches("<script").count();
+    let closes = lower.matches("</script>").count();
+    opens > closes
 }
 
 fn format_finish_reason_error(response_json: &Value, model: &str) -> Option<String> {
@@ -741,29 +751,82 @@ pub async fn generate_blueprint(
     request: GeminiBlueprintRequest,
 ) -> Result<GeminiBlueprintResponse, String> {
     let api_key = resolve_api_key_from_env(&request.api_key)?;
-    let thinking_level = normalize_thinking_level(request.thinking_level.as_deref());
+    let mut active_thinking = normalize_thinking_level(request.thinking_level.as_deref());
+    let mut models = build_model_fallback_chain(&request.model)?;
     let payload = build_generate_payload(&request);
     let client = build_http_client()?;
+    let mut last_trunc_err: Option<String> = None;
 
-    let (body_text, used_model) = post_gemini_with_fallback(
-        &client,
-        &api_key,
-        &request.model,
-        &payload,
-        thinking_level,
-        "Gemini API hatası",
-    )
-    .await?;
+    let mut idx = 0usize;
+    while idx < models.len() {
+        let candidate_model = models[idx].clone();
+        let has_more = idx + 1 < models.len();
+        let (body_text, used_model) = post_gemini_with_fallback(
+            &client,
+            &api_key,
+            &candidate_model,
+            &payload,
+            active_thinking,
+            "Gemini API hatası",
+        )
+        .await?;
 
-    let response_json: Value = serde_json::from_str(&body_text)
-        .map_err(|e| redact_secret(&format!("Gemini JSON yanıt hatası: {e}"), &api_key))?;
-    if let Some(finish_err) = format_finish_reason_error(&response_json, &used_model) {
-        return Err(finish_err);
+        let response_json: Value = serde_json::from_str(&body_text)
+            .map_err(|e| redact_secret(&format!("Gemini JSON yanıt hatası: {e}"), &api_key))?;
+
+        let finish_reason = response_json
+            .get("candidates")
+            .and_then(Value::as_array)
+            .and_then(|c| c.first())
+            .and_then(|c| c.get("finishReason"))
+            .and_then(Value::as_str)
+            .unwrap_or("");
+
+        if finish_reason.eq_ignore_ascii_case("MAX_TOKENS") {
+            let err_msg = format_finish_reason_error(&response_json, &used_model)
+                .unwrap_or_else(|| format!("Yanıt maksimum token sınırına ulaştı ({used_model})."));
+            last_trunc_err = Some(err_msg.clone());
+            if has_more || active_thinking != "LOW" {
+                active_thinking = "LOW";
+                if !has_more {
+                    models.push(candidate_model);
+                }
+                idx += 1;
+                continue;
+            }
+            return Err(err_msg);
+        }
+
+        if let Some(finish_err) = format_finish_reason_error(&response_json, &used_model) {
+            return Err(finish_err);
+        }
+
+        let raw_text = extract_candidate_text(&response_json)?;
+        let mut parsed = parse_gemini_envelope(&raw_text, &request.current_blueprint_json)?;
+        let parsed_html = serde_json::from_str::<Value>(&parsed.blueprint_json)
+            .ok()
+            .and_then(|v| v.get("customHtmlOverlay").and_then(Value::as_str).map(ToString::to_string))
+            .unwrap_or_default();
+
+        if is_html_truncated(&parsed_html) {
+            let err_msg = format!("Yanıt eksik kesildi (<script> kapanmadı, {used_model}).");
+            last_trunc_err = Some(err_msg.clone());
+            if has_more || active_thinking != "LOW" {
+                active_thinking = "LOW";
+                if !has_more {
+                    models.push(candidate_model);
+                }
+                idx += 1;
+                continue;
+            }
+            return Err(err_msg);
+        }
+
+        parsed.used_model = Some(used_model);
+        return Ok(parsed);
     }
-    let raw_text = extract_candidate_text(&response_json)?;
-    let mut parsed = parse_gemini_envelope(&raw_text, &request.current_blueprint_json)?;
-    parsed.used_model = Some(used_model);
-    Ok(parsed)
+
+    Err(last_trunc_err.unwrap_or_else(|| "Gemini yanıtı tamamlanamadı.".to_string()))
 }
 
 pub async fn check_connection(api_key: String, model: String) -> Result<String, String> {
@@ -864,7 +927,11 @@ mod tests {
         let g4_payload = prepare_model_payload(&payload, "gemini-4-helium", "HIGH");
         assert_eq!(g4_payload["generationConfig"]["thinkingConfig"]["thinkingLevel"], "HIGH");
         assert_eq!(g4_payload["generationConfig"]["thinkingConfig"]["includeThoughts"], true);
-        assert_eq!(g4_payload["generationConfig"]["maxOutputTokens"], 32768);
+        assert_eq!(g4_payload["generationConfig"]["maxOutputTokens"], 65536);
+        assert_eq!(max_output_tokens_for_thinking("MEDIUM"), 32768);
+        assert_eq!(max_output_tokens_for_thinking("LOW"), 24576);
+        assert!(is_html_truncated("<!DOCTYPE html><html><script>const x=1;"));
+        assert!(!is_html_truncated("<!DOCTYPE html><html><script>const x=1;</script></html>"));
         assert!(format_finish_reason_error(&json!({"candidates":[{"finishReason":"MAX_TOKENS"}]}), "gemini-4-helium").is_some());
         assert!(format_finish_reason_error(&json!({"candidates":[{"finishReason":"STOP"}]}), "gemini-4-helium").is_none());
         let g3_payload = prepare_model_payload(&payload, "gemini-3.5-flash-lite", "HIGH");

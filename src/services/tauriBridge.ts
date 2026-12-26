@@ -705,9 +705,11 @@ export async function invokeGeminiGenerateBlueprint(
       model
     )}:generateContent`;
 
+    const maxOutputTokens =
+      thinkingLevel === 'HIGH' ? 65536 : thinkingLevel === 'LOW' ? 24576 : 32768;
     const generationConfig: Record<string, unknown> = {
       temperature: 0.55,
-      maxOutputTokens: 16384,
+      maxOutputTokens,
     };
     if (model.startsWith('gemini-4-')) {
       generationConfig.thinkingConfig = { thinkingLevel };

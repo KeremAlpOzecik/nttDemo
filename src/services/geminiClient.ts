@@ -25,7 +25,8 @@ KURALLAR:
 2. TAM RESPONSIVE ZORUNLULUĞU: Her ekran @media (max-width: 640px) ile 390px mobilde kusursuz çalışmalıdır. Masaüstü kenar çubukları <=640px'te üst/yatay sekme veya alt menüye dönüşmeli, çok sütunlu gridler tek sütun (veya 2 KPI) olmalı, tablolar overflow-x:auto içinde olmalı. scrollWidth <= innerWidth!
 3. Telefon çerçevesi zaten saat/pil gösterdiği için HTML içine ASLA sahte iOS status bar (09:41, 4G, pil) çizme.
 4. Referans görsel/ekran/logo eklendiyse renk paletini, düzeni ve marka hissini doğrudan ondan al.
-5. Mevcut prototip revize ediliyorsa çalışan sekmeleri, sepet/modal/drawer/imza/QR etkileşimlerini koru. Tüm metinler doğal Türkçe olsun, konsol hatası bırakma.`;
+5. Mevcut prototip revize ediliyorsa çalışan sekmeleri, sepet/modal/drawer/imza/QR etkileşimlerini koru. Tüm metinler doğal Türkçe olsun, konsol hatası bırakma.
+6. BOŞ EKRAN VE ReferenceError YASAĞI: <main> alanını boş bırakıp her şeyi JS render() sonrasına atma; ilk sekmenin gerçek KPI kartları, grafikleri ve tablosu doğrudan ilk HTML iskeletinde görünür olsun. IIFE içine gizlenmiş fonksiyonları inline onclick="fn()" ile ASLA çağırma; tüm olayları data-tab / data-period + document.addEventListener('click', ...) delegasyonuyla bağla (veya fonksiyonları window üzerine ata). 5 sekmeli uygulamalarda bile temiz yardımcı fonksiyonlarla ~350-450 satırda bitir.`;
 
 export interface GenerateRevisionResult {
   assistantMessage: string;
@@ -432,6 +433,7 @@ export async function generateBlueprintRevision(params: {
   hasServerKey?: boolean;
   model: string;
   thinkingLevel?: ThinkingLevel;
+  thinkingLevelOverride?: ThinkingLevel;
   presets: PresetCatalogEntry[];
   audioBase64?: string;
   audioMimeType?: string;
@@ -447,6 +449,7 @@ export async function generateBlueprintRevision(params: {
     hasServerKey = false,
     model,
     thinkingLevel = 'MEDIUM',
+    thinkingLevelOverride,
     presets,
     audioBase64,
     audioMimeType,
@@ -454,6 +457,7 @@ export async function generateBlueprintRevision(params: {
     fromScratch = false,
     onProgress,
   } = params;
+  const effectiveThinkingLevel = thinkingLevelOverride ?? thinkingLevel;
 
   const isVoice = Boolean(audioBase64);
   const canUseGemini = Boolean(apiKey.trim() || hasServerKey);
@@ -490,7 +494,7 @@ export async function generateBlueprintRevision(params: {
     {
       apiKey: apiKey.trim(),
       model: model || DEFAULT_GEMINI_MODEL,
-      thinkingLevel,
+      thinkingLevel: effectiveThinkingLevel,
       prompt: prompt.trim(),
       currentBlueprintJson: JSON.stringify(blueprintForPrompt),
       history: fromScratch ? [] : mappedHistory,

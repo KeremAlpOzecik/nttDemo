@@ -13,6 +13,7 @@ import {
   formatCurrentDateNoteTr,
   formatFinishReasonError,
   getMaxOutputTokensForThinking,
+  isHtmlTruncated,
   normalizeReferenceImages,
   normalizeThinkingLevel,
   parseExportFilesEnvelope,
@@ -562,9 +563,13 @@ try {
   assert.equal(normalizeThinkingLevel('LOW'), 'LOW');
   assert.equal(normalizeThinkingLevel('invalid'), 'MEDIUM');
   assert.equal(normalizeThinkingLevel(undefined), 'MEDIUM');
-  assert.equal(getMaxOutputTokensForThinking('HIGH'), 32768);
-  assert.equal(getMaxOutputTokensForThinking('MEDIUM'), 16384);
-  assert.equal(getMaxOutputTokensForThinking('LOW'), 16384);
+  assert.equal(getMaxOutputTokensForThinking('HIGH'), 65536);
+  assert.equal(getMaxOutputTokensForThinking('MEDIUM'), 32768);
+  assert.equal(getMaxOutputTokensForThinking('LOW'), 24576);
+  assert.equal(isHtmlTruncated('<!DOCTYPE html><html><script>const a = 1;'), true);
+  assert.equal(isHtmlTruncated('<!DOCTYPE html><html><SCRIPT>const a = 1;'), true);
+  assert.equal(isHtmlTruncated('<!DOCTYPE html><html><script>const a = 1;</script></html>'), false);
+  assert.equal(isHtmlTruncated('<!DOCTYPE html><html><body>No script</body></html>'), false);
   assert.ok(formatFinishReasonError('MAX_TOKENS', 'gemini-4-helium').includes('token sınırına'));
   assert.ok(formatFinishReasonError('SAFETY', 'gemini-4-helium').includes('güvenlik'));
   assert.equal(formatFinishReasonError('STOP', 'gemini-4-helium'), null);

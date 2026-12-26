@@ -29,6 +29,9 @@ Kesin Tasarım & Kalite Kuralları (anti-slop):
 - ZORUNLU MOBİL MİMARİ (<= 640px & Mobil POC): Kök düzen mutlaka height: 100dvh; display: flex; flex-direction: column; overflow: hidden; olmalı; içerik <main style="flex:1; overflow-y:auto;"> içinde akmalı ve alt navigasyon (<nav>) HER ZAMAN ekranın altında sabit ve görünür kalmalı (asla kaydırma altında kaybolmamalı!). İnce/gizli kaydırma çubuğu (scrollbar-width: thin) kullan.
   * Desktop sidebars <= 640px ekranlarda temiz üst başlık + yatay sekme çubuğu veya sabit alt navigasyona dönüşmelidir; tablolar overflow-x: auto sarmalayıcı içinde olmalı ve document.documentElement.scrollWidth <= window.innerWidth kuralı her zaman sağlanmalıdır.
 - ZORUNLU VERİ AYRIŞTIRMA: <script> bloğunun en başında tüm mock verileri window.__APP_DATA__ = window.__APP_DATA__ || { ... }; tek bir temiz nesne içinde topla, tüm arayüzü bir render() fonksiyonu içinden bu nesneyi okuyarak çiz ve window.addEventListener('tasarlayantt:data', () => render()); dinleyicisini ekle (böylece export sonrası gerçek API/SAP verisi yüklendiğinde ekran anında güncellenir!).
+- ASLA <main> ALANINI BOŞ BIRAKMA: İlk sekmenin gerçek KPI kartları, grafikleri ve tablosu doğrudan ilk HTML iskeletinde görünür olsun (JS sadece sekme geçişi, filtreleme ve etkileşimi yönetsin!).
+- ASLA inline onclick="fn()" İLE IIFE İÇİNE GİZLENMİŞ FONKSİYON ÇAĞIRMA: Tüm buton/sekme olaylarını document.addEventListener('click', ...) / data-tab / data-period delegasyonuyla bağla (veya fonksiyonları window. üzerine ata) ki Uncaught ReferenceError ASLA oluşmasın!
+- KOMPAKT KOD KURALI: 5 sekmeli uygulamalarda bile tekrarlı uzun HTML/CSS yerine temiz yardımcı fonksiyonlarla ~350–450 satırda bitir ki token sınırına hiç yaklaşmasın!
 - GÜNCEL TARİH KURALI: Tüm mock tarih, dönem, fatura ve çeyrek verilerini (ör. son 30 gün, içinde bulunulan çeyrek/yıl) kullanıcı mesajında verilen güncel tarihe göre üret; asla eski yıllardan (ör. 2024) tarih uydurma.
 - Mevcut customHtmlOverlay üzerinde revizyon isteniyorsa tüm çalışan etkileşimleri koruyarak istenen değişikliği uygula.`;
 
@@ -151,7 +154,17 @@ export function computeAttemptTimeoutMs(remainingMs, hasMore, thinkingLevel = 'M
 }
 
 export function getMaxOutputTokensForThinking(thinkingLevel = 'MEDIUM') {
-  return normalizeThinkingLevel(thinkingLevel) === 'HIGH' ? 32768 : 16384;
+  const level = normalizeThinkingLevel(thinkingLevel);
+  if (level === 'HIGH') return 65536;
+  if (level === 'MEDIUM') return 32768;
+  return 24576;
+}
+
+export function isHtmlTruncated(html) {
+  if (typeof html !== 'string' || !html) return false;
+  const opens = (html.match(/<script\b/gi) || []).length;
+  const closes = (html.match(/<\/script\s*>/gi) || []).length;
+  return opens > closes;
 }
 
 export function formatFinishReasonError(finishReason, model) {
@@ -518,44 +531,81 @@ export async function executeGeminiGenerate(body, serverKey = '') {
   }
   contents.push({ role: 'user', parts: userParts });
 
-  const thinkingLevel = normalizeThinkingLevel(body?.thinkingLevel);
-  const { text, usedModel } = await postGeminiWithFallback({
-    apiKey,
-    model,
-    thinkingLevel,
-    payload: {
-      systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION_TR }] },
-      contents,
-      generationConfig: {
-        temperature: 0.55,
-        maxOutputTokens: getMaxOutputTokensForThinking(thinkingLevel),
+  let currentThinking = normalizeThinkingLevel(body?.thinkingLevel);
+  const models = buildModelFallbackChain(model);
+  let lastTruncErr = null;
+
+  for (let i = 0; i < models.length; i += 1) {
+    const candidateModel = models[i];
+    const hasMore = i < models.length - 1;
+    const { text, usedModel } = await postGeminiWithFallback({
+      apiKey,
+      model: candidateModel,
+      thinkingLevel: currentThinking,
+      payload: {
+        systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION_TR }] },
+        contents,
+        generationConfig: {
+          temperature: 0.55,
+          maxOutputTokens: getMaxOutputTokensForThinking(currentThinking),
+        },
       },
-    },
-    totalTimeoutMs: 260_000,
-    errorPrefix: 'Gemini API hatası',
-  });
+      totalTimeoutMs: 260_000,
+      errorPrefix: 'Gemini API hatası',
+    });
 
-  let data;
-  try {
-    data = JSON.parse(text);
-  } catch (err) {
-    throw new Error(redactSecret(`Gemini JSON yanıt hatası: ${err?.message || err}`, apiKey));
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch (err) {
+      throw new Error(redactSecret(`Gemini JSON yanıt hatası: ${err?.message || err}`, apiKey));
+    }
+
+    const rawFinish = data?.candidates?.[0]?.finishReason;
+    if (String(rawFinish || '').toUpperCase() === 'MAX_TOKENS') {
+      lastTruncErr = formatFinishReasonError(rawFinish, usedModel);
+      if (hasMore || currentThinking !== 'LOW') {
+        currentThinking = 'LOW';
+        if (!hasMore) models.push(candidateModel);
+        continue;
+      }
+      throw new Error(lastTruncErr);
+    }
+
+    const finishErr = formatFinishReasonError(rawFinish, usedModel);
+    if (finishErr) {
+      throw new Error(finishErr);
+    }
+
+    const rawText = extractCandidateText(data);
+    if (!rawText.trim()) {
+      const reason = data?.promptFeedback?.blockReason;
+      if (reason) throw new Error(`Gemini isteği engellendi: ${reason}`);
+      if (hasMore) continue;
+      throw new Error('Gemini yanıtında metin içeriği bulunamadı.');
+    }
+
+    const parsedEnvelope = parseGeminiEnvelope(rawText, body?.currentBlueprintJson);
+    let parsedHtml = '';
+    try {
+      parsedHtml = JSON.parse(parsedEnvelope.blueprintJson)?.customHtmlOverlay || '';
+    } catch {
+      parsedHtml = '';
+    }
+    if (isHtmlTruncated(parsedHtml)) {
+      lastTruncErr = `Yanıt eksik kesildi (<script> kapanmadı, ${usedModel}).`;
+      if (hasMore || currentThinking !== 'LOW') {
+        currentThinking = 'LOW';
+        if (!hasMore) models.push(candidateModel);
+        continue;
+      }
+      throw new Error(lastTruncErr);
+    }
+
+    return { ...parsedEnvelope, usedModel };
   }
 
-  const finishErr = formatFinishReasonError(data?.candidates?.[0]?.finishReason, usedModel);
-  if (finishErr) {
-    throw new Error(finishErr);
-  }
-
-  const rawText = extractCandidateText(data);
-  if (!rawText.trim()) {
-    const reason = data?.promptFeedback?.blockReason;
-    if (reason) throw new Error(`Gemini isteği engellendi: ${reason}`);
-    throw new Error('Gemini yanıtında metin içeriği bulunamadı.');
-  }
-
-  const parsedEnvelope = parseGeminiEnvelope(rawText, body?.currentBlueprintJson);
-  return { ...parsedEnvelope, usedModel };
+  throw new Error(lastTruncErr || 'Gemini yanıtı tamamlanamadı.');
 }
 
 export function formatCurrentDateNoteTr(date = new Date()) {
@@ -659,13 +709,14 @@ export async function executeGeminiGenerateStream(
     : serverKey;
   const apiKey = validateApiKey(rawKey);
   const model = validateModelName(body?.model);
-  const thinkingLevel = normalizeThinkingLevel(body?.thinkingLevel);
+  const baseThinkingLevel = normalizeThinkingLevel(body?.thinkingLevel);
+  let activeThinkingLevel = baseThinkingLevel;
   const models = buildModelFallbackChain(model);
   const contents = buildGenerateContents(body);
   const deadline = Date.now() + 260_000;
   let lastError = null;
 
-  sendEvent('status', { stage: 'connecting', model: models[0], thinkingLevel });
+  sendEvent('status', { stage: 'connecting', model: models[0], thinkingLevel: activeThinkingLevel });
 
   for (let i = 0; i < models.length; i += 1) {
     if (externalSignal?.aborted) {
@@ -676,16 +727,16 @@ export async function executeGeminiGenerateStream(
     const url = `${GEMINI_API_BASE}/${currentModel}:streamGenerateContent?alt=sse`;
 
     if (i > 0) {
-      sendEvent('status', { stage: 'fallback', model: currentModel, thinkingLevel });
+      sendEvent('status', { stage: 'fallback', model: currentModel, thinkingLevel: activeThinkingLevel });
     }
 
     const genConfig = {
       temperature: 0.55,
-      maxOutputTokens: getMaxOutputTokensForThinking(thinkingLevel),
+      maxOutputTokens: getMaxOutputTokensForThinking(activeThinkingLevel),
     };
     if (currentModel.startsWith('gemini-4-')) {
       genConfig.thinkingConfig = {
-        thinkingLevel,
+        thinkingLevel: activeThinkingLevel,
         includeThoughts: true,
       };
     }
@@ -711,7 +762,7 @@ export async function executeGeminiGenerateStream(
         hasReceivedChunk,
         deadline - Date.now(),
         hasMore,
-        thinkingLevel
+        activeThinkingLevel
       );
       idleTimer = setTimeout(() => abortController.abort(new Error('idle_timeout')), stallMs);
     };
@@ -812,6 +863,20 @@ export async function executeGeminiGenerateStream(
         processSseLine(buffer);
       }
 
+      if (String(lastFinishReason || '').toUpperCase() === 'MAX_TOKENS') {
+        lastError = formatFinishReasonError(lastFinishReason, currentModel);
+        if (hasMore || activeThinkingLevel !== 'LOW') {
+          activeThinkingLevel = 'LOW';
+          const nextModel = hasMore ? models[i + 1] : currentModel;
+          sendEvent('status', { stage: 'recovery', model: nextModel, thinkingLevel: 'LOW' });
+          if (!hasMore) {
+            models.push(currentModel);
+          }
+          continue;
+        }
+        throw new Error(lastError);
+      }
+
       const finishErr = formatFinishReasonError(lastFinishReason, currentModel);
       if (finishErr) {
         throw new Error(finishErr);
@@ -824,6 +889,26 @@ export async function executeGeminiGenerateStream(
       }
 
       const parsedEnvelope = parseGeminiEnvelope(rawText, body?.currentBlueprintJson);
+      let parsedHtml = '';
+      try {
+        parsedHtml = JSON.parse(parsedEnvelope.blueprintJson)?.customHtmlOverlay || '';
+      } catch {
+        parsedHtml = '';
+      }
+      if (isHtmlTruncated(parsedHtml)) {
+        lastError = `Yanıt eksik kesildi (<script> kapanmadı, ${currentModel}).`;
+        if (hasMore || activeThinkingLevel !== 'LOW') {
+          activeThinkingLevel = 'LOW';
+          const nextModel = hasMore ? models[i + 1] : currentModel;
+          sendEvent('status', { stage: 'recovery', model: nextModel, thinkingLevel: 'LOW' });
+          if (!hasMore) {
+            models.push(currentModel);
+          }
+          continue;
+        }
+        throw new Error(lastError);
+      }
+
       sendEvent('done', { ...parsedEnvelope, usedModel: currentModel });
       return { ...parsedEnvelope, usedModel: currentModel };
     } catch (err) {
