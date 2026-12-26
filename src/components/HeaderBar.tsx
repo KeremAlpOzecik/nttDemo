@@ -194,11 +194,11 @@ export function HeaderBar({
         <div className="flex items-center gap-1.5 min-w-0 shrink">
           <img
             src="./logo-mark.png"
-            alt="TasarlayaNTT"
+            alt="DesigNTT"
             className="h-6 w-6 shrink-0 rounded-[6px] object-cover ring-1 ring-sky-400/25"
           />
           <span className="hidden md:inline text-[13px] font-semibold tracking-tight text-zinc-100 shrink-0">
-            Tasarlaya<span className="text-zinc-400 font-medium">NTT</span>
+            Desig<span className="text-sky-400 font-semibold">NTT</span>
           </span>
           <span className="hidden md:inline text-zinc-700 text-xs select-none shrink-0">/</span>
 

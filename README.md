@@ -1,4 +1,4 @@
-# TasarlayaNTT
+# DesigNTT
 
 **AI Tasarım & POC Stüdyosu** — Referans görseller, sesli komutlar ve serbest Türkçe promptlarla her sektör için tam responsive, etkileşimli web ve mobil prototipler tasarlayın; canlı **Tasarım Paneli** ve **Kod Editörü** ile anında ince ayar yapın; tek tıkla üretime hazır React + Vite + Tailwind + Firebase projesine dönüştürün.
 

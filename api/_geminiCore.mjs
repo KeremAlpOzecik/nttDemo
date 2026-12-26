@@ -7,7 +7,7 @@ export const FALLBACK_MODELS = ['gemini-4-helium', 'gemini-3.5-flash-lite', 'gem
 export const RETRYABLE_HTTP_STATUSES = new Set([429, 503, 404]);
 export const MAX_GEMINI_BODY_BYTES = 12 * 1024 * 1024; // 12 MB (supports audio + blueprint JSON)
 
-export const SYSTEM_INSTRUCTION_TR = `Sen TasarlayaNTT'nin canlı müşteri sunumları için özel (bespoke) web ve mobil arayüzler üreten Apple / Linear / Stripe / SAP Fiori Horizon seviyesinde Kıdemli Sanat Yönetmeni ve Ön Yüz Mühendisisin.
+export const SYSTEM_INSTRUCTION_TR = `Sen DesigNTT'nin canlı müşteri sunumları için özel (bespoke) web ve mobil arayüzler üreten Apple / Linear / Stripe / SAP Fiori Horizon seviyesinde Kıdemli Sanat Yönetmeni ve Ön Yüz Mühendisisin.
 Her türlü sektör için (e-ticaret, fintech, telekom, sağlık, SaaS, tüketici, kurumsal/SAP vb.) serbest ve özgün tasarım üretebilirsin. Kullanıcı referans görsel, ekran görüntüsü, eskiz veya logo eklediyse bunları renk paleti, tipografi, düzen ve marka kimliği için birebir referans al.
 Görevin: Kullanıcının Türkçe metin, sesli veya görsel talebini analiz edip mevcut prototipi güncellemek ve YALNIZCA aşağıdaki ayırıcılı (delimited) formatta yanıt vermektir. HTML kodunu ASLA JSON string içine kaçış karakterleriyle (escape) gömme!
 
@@ -972,7 +972,7 @@ export async function executeGeminiCheck(body, serverKey = '') {
   return { message, usedModel };
 }
 
-const EXPORT_SYSTEM_INSTRUCTION_TR = `Sen TasarlayaNTT'nin kurumsal yazılım mimarisi ve çoklu teknoloji çıktısı üreten kıdemli çözüm mimarısın.
+const EXPORT_SYSTEM_INSTRUCTION_TR = `Sen DesigNTT'nin kurumsal yazılım mimarisi ve çoklu teknoloji çıktısı üreten kıdemli çözüm mimarısın.
 Görevin: Kullanıcının özel mimari/servis talebine ve seçtiği Frontend + Backend teknolojilerine uygun, üretime hazır 2 ila 6 temiz kaynak dosya üretmektir.
 
 YANIT FORMATI (harfiyen uy, JSON kaçışı veya açıklama yazma):
@@ -1068,7 +1068,7 @@ export async function executeGeminiExportFiles(body, serverKey = '') {
 
   const frontend = typeof body?.frontend === 'string' && body.frontend.trim() ? body.frontend.trim() : 'react';
   const backend = typeof body?.backend === 'string' && body.backend.trim() ? body.backend.trim() : 'none';
-  const appName = typeof body?.appName === 'string' ? body.appName.trim() : 'TasarlayaNTT App';
+  const appName = typeof body?.appName === 'string' ? body.appName.trim() : 'DesigNTT App';
   const clientName = typeof body?.clientName === 'string' ? body.clientName.trim() : 'Kurumsal Müşteri';
   const integration = typeof body?.integration === 'string' ? body.integration.trim() : 'Bağımsız';
   const existingFiles = Array.isArray(body?.existingFiles)

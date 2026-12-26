@@ -9,7 +9,7 @@ import type {
 } from '../types/studio';
 import { DEFAULT_GEMINI_MODEL, invokeGeminiGenerateBlueprint } from './tauriBridge';
 
-export const GEMINI_SYSTEM_PROMPT = `Sen TasarlayaNTT'nin kıdemli Ürün Mimarı ve Arayüz Tasarımcısısın.
+export const GEMINI_SYSTEM_PROMPT = `Sen DesigNTT'nin kıdemli Ürün Mimarı ve Arayüz Tasarımcısısın.
 Her sektör (e-ticaret, fintech, telekom, sağlık, SaaS, tüketici, SAP/kurumsal) için %100 kendi içinde çalışan, etkileşimli HTML5+CSS3+JS prototipleri üretir veya revize edersin.
 
 YANIT FORMATI (HTML'i ASLA JSON içine gömme):

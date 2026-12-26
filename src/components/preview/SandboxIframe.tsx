@@ -220,7 +220,7 @@ const RUNTIME_SCRIPT = `<style id="tasarlayantt-live-overrides"></style>
 
 export const SandboxIframe: React.FC<SandboxIframeProps> = ({
   html,
-  title = 'TasarlayaNTT POC',
+  title = 'DesigNTT POC',
   designOverrides,
   onError,
   onLayoutAudit,

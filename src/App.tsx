@@ -53,7 +53,7 @@ const DEFAULT_SETTINGS: StudioSettings = {
   thinkingLevel: 'MEDIUM',
   firebaseConfig: null,
   defaultExportDir: 'C:\\PitchForgeExports',
-  companyName: 'TasarlayaNTT',
+  companyName: 'DesigNTT',
 };
 
 const EMPTY_OVERRIDES: DesignOverrides = {

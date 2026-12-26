@@ -1661,7 +1661,7 @@ export class DataService {
 
   constructor() {
     if (environment.apiMode === 'live' && !this.apiBase) {
-      console.warn('[TasarlayaNTT] environment.apiMode="live" ancak apiBaseUrl boş; mock veriye düşülüyor.');
+      console.warn('[DesigNTT] environment.apiMode="live" ancak apiBaseUrl boş; mock veriye düşülüyor.');
     }
     this.isLive = environment.apiMode === 'live' && Boolean(this.apiBase);
   }
@@ -1682,7 +1682,7 @@ export class DataService {
           const incomingRaw = (data.rawAppData || {}) as unknown as Record<string, unknown>;
           const missing = Object.keys(MOCK_HYDRATION_PAYLOAD.rawAppData).filter((k) => !(k in incomingRaw));
           if (missing.length > 0) {
-            console.warn(\`[TasarlayaNTT] /bootstrap rawAppData eksik alanlar (\${missing.join(', ')}); mock alanlarla birleştiriliyor.\`);
+            console.warn(\`[DesigNTT] /bootstrap rawAppData eksik alanlar (\${missing.join(', ')}); mock alanlarla birleştiriliyor.\`);
           }
           return {
             data: {
@@ -3137,7 +3137,7 @@ function buildMultiStackReadme(
 
 ${blueprint.tagline}
 
-**TasarlayaNTT** tarafından **${frontend.toUpperCase()}**${backend !== 'none' ? ` + **${backend.toUpperCase()}**` : ''} mimarisiyle üretilmiştir.
+**DesigNTT** tarafından **${frontend.toUpperCase()}**${backend !== 'none' ? ` + **${backend.toUpperCase()}**` : ''} mimarisiyle üretilmiştir.
 ${customPrompt?.trim() ? `\n> Özel Mimari Not: ${customPrompt.trim()}\n` : ''}
 ## Frontend Kurulum (\`${feDir}\`)
 
@@ -3566,7 +3566,7 @@ import { MOCK_HYDRATION_PAYLOAD, MOCK_RECORDS } from '../data/mockData';
 ${envReader}
 
 if (rawMode === 'live' && !apiBaseUrl) {
-  console.warn('[TasarlayaNTT] API_MODE=live ancak API_BASE_URL boş; mock veriye düşülüyor.');
+  console.warn('[DesigNTT] API_MODE=live ancak API_BASE_URL boş; mock veriye düşülüyor.');
 }
 
 export const INTEGRATION_CONFIG: IntegrationConfig = {
@@ -3601,7 +3601,7 @@ export async function fetchInitialData(): Promise<ServiceResponse<HydrationPaylo
   const expectedKeys = Object.keys(MOCK_HYDRATION_PAYLOAD.rawAppData);
   const missingKeys = expectedKeys.filter((k) => !(k in incomingRaw));
   if (missingKeys.length > 0) {
-    console.warn(\`[TasarlayaNTT] /bootstrap rawAppData eksik alanlar (\${missingKeys.join(', ')}); mock alanlarla birleştiriliyor.\`);
+    console.warn(\`[DesigNTT] /bootstrap rawAppData eksik alanlar (\${missingKeys.join(', ')}); mock alanlarla birleştiriliyor.\`);
   }
   const merged: HydrationPayload = {
     ...data,
@@ -3862,7 +3862,7 @@ function buildIntegrationGuide(
 
   return `# ${blueprint.appName} — INTEGRATION.md (AI Handoff Spec)
 
-Bu paket **TasarlayaNTT** tarafından **${frontend.toUpperCase()}**${backend !== 'none' ? ` + **${backend.toUpperCase()}**` : ''} mimarisiyle, UI katmanı ile mock/API servis katmanı temiz biçimde ayrılmış olarak üretilmiştir.
+Bu paket **DesigNTT** tarafından **${frontend.toUpperCase()}**${backend !== 'none' ? ` + **${backend.toUpperCase()}**` : ''} mimarisiyle, UI katmanı ile mock/API servis katmanı temiz biçimde ayrılmış olarak üretilmiştir.
 
 ${customPrompt?.trim() ? `> **Özel Mimari Talep:** ${customPrompt.trim()}\n` : ''}
 ## 1. Proje Klasör Haritası
