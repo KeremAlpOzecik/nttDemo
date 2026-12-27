@@ -512,6 +512,7 @@ export default function App() {
           versionId: newVerId,
           changeTags: result.changeTags,
           usedModel: result.usedModel,
+          usedTier: result.usedTier,
           appliedMode: result.appliedMode,
         };
 

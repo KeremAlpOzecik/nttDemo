@@ -182,6 +182,7 @@ export interface ChatMessage {
   versionId?: string;
   changeTags?: string[];
   usedModel?: string;
+  usedTier?: 'paid' | 'free' | 'user';
   appliedMode?: 'patch' | 'full';
   isError?: boolean;
 }

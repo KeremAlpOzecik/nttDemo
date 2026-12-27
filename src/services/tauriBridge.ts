@@ -32,6 +32,7 @@ export interface GeminiBlueprintResponse {
   changeTags: string[];
   blueprintJson: string;
   usedModel?: string;
+  usedTier?: 'paid' | 'free' | 'user';
   appliedMode?: 'patch' | 'full';
   patchCount?: number;
 }
@@ -565,7 +566,9 @@ async function consumeGeminiSseStream(
       const model = typeof parsed.model === 'string' ? parsed.model : 'Gemini';
       const stage = typeof parsed.stage === 'string' ? parsed.stage : 'connecting';
       const mode = parsed.mode === 'patch' ? 'yama' : '';
-      if (stage === 'recovery') {
+      if (stage === 'free-fallback') {
+        onProgress?.(`Ücretsiz modele geçildi (${model})...`);
+      } else if (stage === 'recovery') {
         onProgress?.(`Tam sürüm üretiliyor (${model})...`);
       } else if (mode) {
         onProgress?.(`${model} hızlı yama...`);

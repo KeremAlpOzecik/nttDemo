@@ -15,6 +15,7 @@ import {
   executeGeminiGenerateStream,
   extractHistoryText,
   extractJsonObject,
+  getEnvFreeGeminiKey,
   getEnvGeminiKey,
   isRetryableStatus,
   normalizeThinkingLevel,
@@ -295,12 +296,32 @@ export function resolveServerGeminiKey(envFile = DEFAULT_ENV_FILE, env = process
   return getEnvGeminiKey(env);
 }
 
+export function resolveServerGeminiKeys(envFile = DEFAULT_ENV_FILE, env = process.env) {
+  let fileVars = {};
+  try {
+    if (envFile && fs.existsSync(envFile) && fs.statSync(envFile).isFile()) {
+      fileVars = parseEnvContent(fs.readFileSync(envFile, 'utf8'));
+    }
+  } catch {
+    // Ignore unreadable .env safely without leaking details
+  }
+  const primaryKey =
+    (typeof fileVars.GEMINI_API_KEY === 'string' && fileVars.GEMINI_API_KEY.trim()) ||
+    (typeof fileVars.GOOGLE_API_KEY === 'string' && fileVars.GOOGLE_API_KEY.trim()) ||
+    getEnvGeminiKey(env);
+  const freeKey =
+    (typeof fileVars.GEMINI_FREE_API_KEY === 'string' && fileVars.GEMINI_FREE_API_KEY.trim()) ||
+    (typeof fileVars.GOOGLE_FREE_API_KEY === 'string' && fileVars.GOOGLE_FREE_API_KEY.trim()) ||
+    getEnvFreeGeminiKey(env);
+  return { primaryKey, freeKey };
+}
+
 async function handleGeminiGenerate(body, envFile = DEFAULT_ENV_FILE) {
-  return executeGeminiGenerate(body, resolveServerGeminiKey(envFile));
+  return executeGeminiGenerate(body, resolveServerGeminiKeys(envFile));
 }
 
 async function handleCheckGemini(body, envFile = DEFAULT_ENV_FILE) {
-  return executeGeminiCheck(body, resolveServerGeminiKey(envFile));
+  return executeGeminiCheck(body, resolveServerGeminiKeys(envFile));
 }
 
 function sendJson(res, status, payload, extraHeaders = {}) {
@@ -482,7 +503,8 @@ export function createBridgeServer({
         }
 
         if (method === 'GET' && pathname === '/api/gemini-status') {
-          const hasServerKey = Boolean(resolveServerGeminiKey(envFile));
+          const { primaryKey, freeKey } = resolveServerGeminiKeys(envFile);
+          const hasServerKey = Boolean(primaryKey || freeKey);
           sendJson(res, 200, { hasServerKey }, corsHeaders);
           return;
         }
@@ -531,7 +553,7 @@ export function createBridgeServer({
           };
           const keepalive = setInterval(() => writeRaw(': keepalive\n\n'), 8000);
           try {
-            await executeGeminiGenerateStream(body, resolveServerGeminiKey(envFile), sendEvent, {
+            await executeGeminiGenerateStream(body, resolveServerGeminiKeys(envFile), sendEvent, {
               signal: requestAbort.signal,
             });
           } catch (err) {
@@ -547,7 +569,7 @@ export function createBridgeServer({
 
         if (method === 'POST' && pathname === '/api/export-ai') {
           const body = await readJsonBody(req);
-          const result = await executeGeminiExportFiles(body, resolveServerGeminiKey(envFile));
+          const result = await executeGeminiExportFiles(body, resolveServerGeminiKeys(envFile));
           sendJson(res, 200, result, corsHeaders);
           return;
         }

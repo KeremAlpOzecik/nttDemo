@@ -221,6 +221,14 @@ export function ChatPanel({
                         {msg.usedModel.replace(/^gemini-/, '')}
                       </span>
                     )}
+                    {msg.usedTier === 'free' && (
+                      <span
+                        title="Ücretsiz yedek kota ile üretildi"
+                        className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono text-sky-400/90 bg-sky-500/10 border border-sky-500/20"
+                      >
+                        ücretsiz
+                      </span>
+                    )}
                     {msg.appliedMode === 'patch' && (
                       <span
                         title="Hızlı yama ile uygulandı (düşük token tüketimi)"

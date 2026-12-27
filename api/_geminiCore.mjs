@@ -4,7 +4,9 @@
 export const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 export const DEFAULT_GEMINI_MODEL = 'gemini-4-neon';
 export const FALLBACK_MODELS = ['gemini-4-helium', 'gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.1-flash-lite'];
-export const RETRYABLE_HTTP_STATUSES = new Set([429, 503, 404]);
+export const FREE_TIER_MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-3.6-flash', 'gemini-3.1-flash-lite'];
+export const PAID_ONLY_MODELS = new Set(['gemini-4-neon', 'gemini-4-carbon', 'gemini-4-argon']);
+export const RETRYABLE_HTTP_STATUSES = new Set([402, 429, 503, 404]);
 export const MAX_GEMINI_BODY_BYTES = 12 * 1024 * 1024; // 12 MB (supports audio + blueprint JSON)
 
 export const SYSTEM_INSTRUCTION_TR = `Sen DesigNTT'nin canlı müşteri sunumları için özel (bespoke) web ve mobil arayüzler üreten Apple / Linear / Stripe / SAP Fiori Horizon seviyesinde Kıdemli Sanat Yönetmeni ve Ön Yüz Mühendisisin.
@@ -72,9 +74,17 @@ export function redactSecret(msg, secret) {
   return String(msg).split(trimmed).join('[REDACTED]');
 }
 
+export function redactSecrets(msg, secrets = []) {
+  let out = String(msg);
+  for (const s of secrets) {
+    out = redactSecret(out, s);
+  }
+  return out;
+}
+
 /**
  * Builds a deduplicated automatic model fallback chain:
- * [requestedModel, 'gemini-4-helium', 'gemini-3.5-flash-lite']
+ * [requestedModel, 'gemini-4-helium', 'gemini-3.5-flash-lite', ...]
  */
 export function buildModelFallbackChain(requestedModel) {
   const primary = validateModelName(requestedModel);
@@ -87,8 +97,49 @@ export function buildModelFallbackChain(requestedModel) {
   return chain;
 }
 
-export function isRetryableStatus(status) {
-  return RETRYABLE_HTTP_STATUSES.has(Number(status));
+/**
+ * Builds a Free-Tier-eligible model fallback chain (skips paid-only models like gemini-4-neon).
+ */
+export function buildFreeTierModelChain(requestedModel) {
+  const primary = validateModelName(requestedModel);
+  const chain = [];
+  if (!PAID_ONLY_MODELS.has(primary)) {
+    chain.push(primary);
+  }
+  for (const fallback of FREE_TIER_MODELS) {
+    if (!chain.includes(fallback)) {
+      chain.push(fallback);
+    }
+  }
+  return chain;
+}
+
+export function isBillingOrQuotaFailure(status, detail = '') {
+  const s = Number(status);
+  if (s === 402 || s === 429) return true;
+  if (
+    s === 403 &&
+    /billing|credit|prepay|spend|cap|quota|payment|resource_exhausted/i.test(String(detail || ''))
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function isAccountDepletedFailure(status, detail = '') {
+  const s = Number(status);
+  if (s === 402) return true;
+  if (
+    s === 403 &&
+    /billing|credit|prepay|spend|cap|payment/i.test(String(detail || ''))
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function isRetryableStatus(status, detail = '') {
+  return RETRYABLE_HTTP_STATUSES.has(Number(status)) || isBillingOrQuotaFailure(status, detail);
 }
 
 export function extractHistoryText(item) {
@@ -149,6 +200,88 @@ export function getEnvGeminiKey(env = process.env) {
   return '';
 }
 
+export function getEnvFreeGeminiKey(env = process.env) {
+  for (const candidate of [env?.GEMINI_FREE_API_KEY, env?.GOOGLE_FREE_API_KEY]) {
+    if (typeof candidate === 'string' && candidate.trim()) {
+      return candidate.trim();
+    }
+  }
+  return '';
+}
+
+export function getEnvGeminiKeys(env = process.env) {
+  return {
+    primaryKey: getEnvGeminiKey(env),
+    freeKey: getEnvFreeGeminiKey(env),
+  };
+}
+
+function normalizeServerKeyInput(serverKeyOrConfig = '') {
+  if (serverKeyOrConfig && typeof serverKeyOrConfig === 'object') {
+    return {
+      primaryKey: typeof serverKeyOrConfig.primaryKey === 'string' ? serverKeyOrConfig.primaryKey.trim() : '',
+      freeKey: typeof serverKeyOrConfig.freeKey === 'string' ? serverKeyOrConfig.freeKey.trim() : '',
+    };
+  }
+  return {
+    primaryKey: typeof serverKeyOrConfig === 'string' ? serverKeyOrConfig.trim() : '',
+    freeKey: '',
+  };
+}
+
+/**
+ * Builds the ordered list of `{ apiKey, model, tier }` attempts:
+ * - If user supplied a custom key in Settings, uses that key with standard fallback chain.
+ * - Otherwise uses `primaryKey` (Paid tier) first, and automatically fails over to
+ *   `freeKey` (Free tier: gemini-4-hydrogen -> gemini-3.8-flash -> gemini-3.6-flash -> gemini-3.5-flash-lite)
+ *   if paid credits are depleted (402), spend-capped (403/429), or unavailable.
+ */
+export function buildExecutionAttempts({
+  requestedModel,
+  userApiKey = '',
+  serverKeyOrConfig = '',
+} = {}) {
+  const model = validateModelName(requestedModel);
+  const trimmedUser = typeof userApiKey === 'string' ? userApiKey.trim() : '';
+  if (trimmedUser) {
+    const validUserKey = validateApiKey(trimmedUser);
+    return {
+      attempts: buildModelFallbackChain(model).map((m) => ({
+        apiKey: validUserKey,
+        model: m,
+        tier: 'user',
+      })),
+      secrets: [validUserKey],
+    };
+  }
+
+  const { primaryKey, freeKey } = normalizeServerKeyInput(serverKeyOrConfig);
+  const attempts = [];
+  const secrets = [];
+
+  if (primaryKey) {
+    const validPrimary = validateApiKey(primaryKey);
+    secrets.push(validPrimary);
+    for (const m of buildModelFallbackChain(model)) {
+      attempts.push({ apiKey: validPrimary, model: m, tier: 'paid' });
+    }
+  }
+
+  if (freeKey && freeKey !== primaryKey) {
+    const validFree = validateApiKey(freeKey);
+    secrets.push(validFree);
+    for (const m of buildFreeTierModelChain(model)) {
+      attempts.push({ apiKey: validFree, model: m, tier: 'free' });
+    }
+  }
+
+  if (attempts.length === 0) {
+    validateApiKey('');
+  }
+
+  return { attempts, secrets };
+}
+
 export const THINKING_LEVELS = new Set(['LOW', 'MEDIUM', 'HIGH']);
 
 export function normalizeThinkingLevel(raw) {
@@ -193,6 +326,8 @@ export function formatFinishReasonError(finishReason, model) {
 }
 
 async function postGeminiWithFallback({
+  attempts: providedAttempts,
+  secrets: providedSecrets,
   apiKey,
   model,
   payload,
@@ -200,15 +335,27 @@ async function postGeminiWithFallback({
   thinkingLevel = 'MEDIUM',
   errorPrefix,
 }) {
-  const models = buildModelFallbackChain(model);
+  const attempts =
+    Array.isArray(providedAttempts) && providedAttempts.length > 0
+      ? providedAttempts
+      : buildModelFallbackChain(model).map((m) => ({ apiKey, model: m, tier: 'paid' }));
+  const secrets =
+    Array.isArray(providedSecrets) && providedSecrets.length > 0
+      ? providedSecrets
+      : apiKey
+        ? [apiKey]
+        : [];
   const normalizedLevel = normalizeThinkingLevel(thinkingLevel);
   const deadline = Date.now() + totalTimeoutMs;
+  const depletedKeys = new Set();
   let lastError = null;
 
-  for (let i = 0; i < models.length; i += 1) {
-    const currentModel = models[i];
+  for (let i = 0; i < attempts.length; i += 1) {
+    const { apiKey: currentKey, model: currentModel, tier: currentTier } = attempts[i];
+    if (depletedKeys.has(currentKey)) continue;
+
+    const hasMore = attempts.slice(i + 1).some((a) => !depletedKeys.has(a.apiKey));
     const url = `${GEMINI_API_BASE}/${currentModel}:generateContent`;
-    const hasMore = i < models.length - 1;
     const remainingMs = deadline - Date.now();
     const attemptTimeoutMs = computeAttemptTimeoutMs(remainingMs, hasMore, normalizedLevel);
 
@@ -230,13 +377,13 @@ async function postGeminiWithFallback({
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'x-goog-api-key': apiKey,
+          'x-goog-api-key': currentKey,
         },
         body: JSON.stringify(modelPayload),
         signal: AbortSignal.timeout(attemptTimeoutMs),
       });
     } catch (err) {
-      lastError = redactSecret(`${errorPrefix} (${currentModel}): ${err?.message || err}`, apiKey);
+      lastError = redactSecrets(`${errorPrefix} (${currentModel}): ${err?.message || err}`, secrets);
       if (!hasMore) {
         throw new Error(lastError);
       }
@@ -245,7 +392,7 @@ async function postGeminiWithFallback({
 
     const text = await resp.text();
     if (resp.ok) {
-      return { text, usedModel: currentModel };
+      return { text, usedModel: currentModel, usedTier: currentTier };
     }
 
     let detail = `HTTP ${resp.status}`;
@@ -255,9 +402,16 @@ async function postGeminiWithFallback({
     } catch {
       // ignore parse failure
     }
-    lastError = redactSecret(`${errorPrefix} (${resp.status}, ${currentModel}): ${detail}`, apiKey);
+    lastError = redactSecrets(`${errorPrefix} (${resp.status}, ${currentModel}): ${detail}`, secrets);
 
-    if (!hasMore || !isRetryableStatus(resp.status)) {
+    if (isAccountDepletedFailure(resp.status, detail)) {
+      depletedKeys.add(currentKey);
+      const hasOtherKey = attempts.slice(i + 1).some((a) => !depletedKeys.has(a.apiKey));
+      if (hasOtherKey) continue;
+      throw new Error(lastError);
+    }
+
+    if (!hasMore || !isRetryableStatus(resp.status, detail)) {
       throw new Error(lastError);
     }
   }
@@ -809,44 +963,69 @@ export function buildGenerateContents(body, { forceFullHtml = false } = {}) {
   };
 }
 
-export async function executeGeminiGenerate(body, serverKey = '') {
-  const rawKey = typeof body?.apiKey === 'string' && body.apiKey.trim()
-    ? body.apiKey
-    : serverKey;
-  const apiKey = validateApiKey(rawKey);
-  const model = validateModelName(body?.model);
+export async function executeGeminiGenerate(body, serverKeyOrConfig = '') {
+  const { attempts, secrets } = buildExecutionAttempts({
+    requestedModel: body?.model,
+    userApiKey: body?.apiKey,
+    serverKeyOrConfig,
+  });
 
   let forceFullHtml = false;
   let built = buildGenerateContents(body, { forceFullHtml });
   let currentThinking = built.effectiveThinkingLevel;
-  const models = buildModelFallbackChain(model);
+  const depletedKeys = new Set();
   let lastTruncErr = null;
   let patchRecoveryDone = false;
 
-  for (let i = 0; i < models.length; i += 1) {
-    const candidateModel = models[i];
-    const hasMore = i < models.length - 1;
-    const { text, usedModel } = await postGeminiWithFallback({
-      apiKey,
-      model: candidateModel,
-      thinkingLevel: currentThinking,
-      payload: {
-        systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION_TR }] },
-        contents: built.contents,
-        generationConfig: {
-          temperature: built.patchMode ? 0.35 : 0.55,
-          maxOutputTokens: getMaxOutputTokensForThinking(currentThinking),
+  for (let i = 0; i < attempts.length; i += 1) {
+    const attempt = attempts[i];
+    if (depletedKeys.has(attempt.apiKey)) continue;
+    const hasMore = attempts.slice(i + 1).some((a) => !depletedKeys.has(a.apiKey));
+
+    let text;
+    let usedModel;
+    let usedTier;
+    try {
+      const resp = await postGeminiWithFallback({
+        attempts: [attempt],
+        secrets,
+        thinkingLevel: currentThinking,
+        payload: {
+          systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION_TR }] },
+          contents: built.contents,
+          generationConfig: {
+            temperature: built.patchMode ? 0.35 : 0.55,
+            maxOutputTokens: getMaxOutputTokensForThinking(currentThinking),
+          },
         },
-      },
-      totalTimeoutMs: 260_000,
-      errorPrefix: 'Gemini API hatası',
-    });
+        totalTimeoutMs: 260_000,
+        errorPrefix: 'Gemini API hatası',
+      });
+      text = resp.text;
+      usedModel = resp.usedModel;
+      usedTier = resp.usedTier;
+    } catch (err) {
+      const safeMsg = redactSecrets(err instanceof Error ? err.message : String(err), secrets);
+      lastTruncErr = safeMsg;
+      const statusMatch = safeMsg.match(/\((\d{3}),/);
+      const statusCode = statusMatch ? Number(statusMatch[1]) : 0;
+      if (isAccountDepletedFailure(statusCode, safeMsg)) {
+        depletedKeys.add(attempt.apiKey);
+        const hasOtherKey = attempts.slice(i + 1).some((a) => !depletedKeys.has(a.apiKey));
+        if (hasOtherKey) continue;
+        throw new Error(safeMsg);
+      }
+      if (hasMore && (statusCode === 0 || isRetryableStatus(statusCode, safeMsg))) {
+        continue;
+      }
+      throw new Error(safeMsg);
+    }
 
     let data;
     try {
       data = JSON.parse(text);
     } catch (err) {
-      throw new Error(redactSecret(`Gemini JSON yanıt hatası: ${err?.message || err}`, apiKey));
+      throw new Error(redactSecrets(`Gemini JSON yanıt hatası: ${err?.message || err}`, secrets));
     }
 
     const rawFinish = data?.candidates?.[0]?.finishReason;
@@ -854,7 +1033,7 @@ export async function executeGeminiGenerate(body, serverKey = '') {
       lastTruncErr = formatFinishReasonError(rawFinish, usedModel);
       if (hasMore || currentThinking !== 'LOW') {
         currentThinking = 'LOW';
-        if (!hasMore) models.push(candidateModel);
+        if (!hasMore) attempts.push(attempt);
         continue;
       }
       throw new Error(lastTruncErr);
@@ -882,7 +1061,7 @@ export async function executeGeminiGenerate(body, serverKey = '') {
         forceFullHtml = true;
         built = buildGenerateContents(body, { forceFullHtml: true });
         currentThinking = 'LOW';
-        models.splice(i + 1, 0, candidateModel);
+        attempts.splice(i + 1, 0, attempt);
         continue;
       }
       throw parseErr;
@@ -898,13 +1077,13 @@ export async function executeGeminiGenerate(body, serverKey = '') {
       lastTruncErr = `Yanıt eksik kesildi (<script> kapanmadı, ${usedModel}).`;
       if (hasMore || currentThinking !== 'LOW') {
         currentThinking = 'LOW';
-        if (!hasMore) models.push(candidateModel);
+        if (!hasMore) attempts.push(attempt);
         continue;
       }
       throw new Error(lastTruncErr);
     }
 
-    return { ...parsedEnvelope, usedModel };
+    return { ...parsedEnvelope, usedModel, usedTier };
   }
 
   throw new Error(lastTruncErr || 'Gemini yanıtı tamamlanamadı.');
@@ -924,46 +1103,55 @@ export function computeIdleStallTimeoutMs(
 
 /**
  * True SSE streaming generator calling Google's `:streamGenerateContent?alt=sse`.
+ * Automatically fails over from depleted Paid key (402/403/429) to Free backup key (`GEMINI_FREE_API_KEY`).
  * Emits `status`, `progress`, `done`, or throws (so caller emits `error`).
  */
 export async function executeGeminiGenerateStream(
   body,
-  serverKey = '',
+  serverKeyOrConfig = '',
   sendEvent = () => {},
   { signal: externalSignal } = {}
 ) {
-  const rawKey = typeof body?.apiKey === 'string' && body.apiKey.trim()
-    ? body.apiKey
-    : serverKey;
-  const apiKey = validateApiKey(rawKey);
-  const model = validateModelName(body?.model);
+  const { attempts, secrets } = buildExecutionAttempts({
+    requestedModel: body?.model,
+    userApiKey: body?.apiKey,
+    serverKeyOrConfig,
+  });
+
   let forceFullHtml = false;
   let built = buildGenerateContents(body, { forceFullHtml });
   let activeThinkingLevel = built.effectiveThinkingLevel;
-  const models = buildModelFallbackChain(model);
   const deadline = Date.now() + 260_000;
+  const depletedKeys = new Set();
   let lastError = null;
   let patchRecoveryDone = false;
 
   sendEvent('status', {
     stage: 'connecting',
-    model: models[0],
+    model: attempts[0].model,
+    tier: attempts[0].tier,
     thinkingLevel: activeThinkingLevel,
     mode: built.patchMode ? 'patch' : 'full',
   });
 
-  for (let i = 0; i < models.length; i += 1) {
+  for (let i = 0; i < attempts.length; i += 1) {
     if (externalSignal?.aborted) {
       throw new Error('İstemci bağlantıyı kapattı.');
     }
-    const currentModel = models[i];
-    const hasMore = i < models.length - 1;
+    const attempt = attempts[i];
+    if (depletedKeys.has(attempt.apiKey)) continue;
+
+    const currentModel = attempt.model;
+    const currentKey = attempt.apiKey;
+    const currentTier = attempt.tier;
+    const hasMore = attempts.slice(i + 1).some((a) => !depletedKeys.has(a.apiKey));
     const url = `${GEMINI_API_BASE}/${currentModel}:streamGenerateContent?alt=sse`;
 
     if (i > 0 && !patchRecoveryDone) {
       sendEvent('status', {
-        stage: 'fallback',
+        stage: currentTier === 'free' ? 'free-fallback' : 'fallback',
         model: currentModel,
+        tier: currentTier,
         thinkingLevel: activeThinkingLevel,
         mode: built.patchMode ? 'patch' : 'full',
       });
@@ -1016,7 +1204,7 @@ export async function executeGeminiGenerateStream(
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'x-goog-api-key': apiKey,
+          'x-goog-api-key': currentKey,
         },
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION_TR }] },
@@ -1035,8 +1223,17 @@ export async function executeGeminiGenerateStream(
         } catch {
           // ignore
         }
-        lastError = redactSecret(`Gemini API hatası (${resp.status}, ${currentModel}): ${detail}`, apiKey);
-        if (!hasMore || !isRetryableStatus(resp.status)) {
+        lastError = redactSecrets(
+          `Gemini API hatası (${resp.status}, ${currentModel}): ${detail}`,
+          secrets
+        );
+        if (isAccountDepletedFailure(resp.status, detail)) {
+          depletedKeys.add(currentKey);
+          const hasOtherKey = attempts.slice(i + 1).some((a) => !depletedKeys.has(a.apiKey));
+          if (hasOtherKey) continue;
+          throw new Error(lastError);
+        }
+        if (!hasMore || !isRetryableStatus(resp.status, detail)) {
           throw new Error(lastError);
         }
         continue;
@@ -1076,6 +1273,7 @@ export async function executeGeminiGenerateStream(
               lastEmitAt = now;
               sendEvent('progress', {
                 model: currentModel,
+                tier: currentTier,
                 thinking: true,
                 chars: thinkingChars,
                 mode: built.patchMode ? 'patch' : 'full',
@@ -1089,6 +1287,7 @@ export async function executeGeminiGenerateStream(
               const isPatchStream = rawText.includes('<<<PATCH>>>');
               sendEvent('progress', {
                 model: currentModel,
+                tier: currentTier,
                 thinking: false,
                 chars: rawText.length,
                 mode: isPatchStream ? 'patch' : 'full',
@@ -1117,10 +1316,16 @@ export async function executeGeminiGenerateStream(
         lastError = formatFinishReasonError(lastFinishReason, currentModel);
         if (hasMore || activeThinkingLevel !== 'LOW') {
           activeThinkingLevel = 'LOW';
-          const nextModel = hasMore ? models[i + 1] : currentModel;
-          sendEvent('status', { stage: 'recovery', model: nextModel, thinkingLevel: 'LOW', mode: built.patchMode ? 'patch' : 'full' });
+          const nextAttempt = attempts.slice(i + 1).find((a) => !depletedKeys.has(a.apiKey)) || attempt;
+          sendEvent('status', {
+            stage: 'recovery',
+            model: nextAttempt.model,
+            tier: nextAttempt.tier,
+            thinkingLevel: 'LOW',
+            mode: built.patchMode ? 'patch' : 'full',
+          });
           if (!hasMore) {
-            models.push(currentModel);
+            attempts.push(attempt);
           }
           continue;
         }
@@ -1150,10 +1355,11 @@ export async function executeGeminiGenerateStream(
           sendEvent('status', {
             stage: 'recovery',
             model: currentModel,
+            tier: currentTier,
             thinkingLevel: 'LOW',
             mode: 'full',
           });
-          models.splice(i + 1, 0, currentModel);
+          attempts.splice(i + 1, 0, attempt);
           continue;
         }
         throw parseErr;
@@ -1169,37 +1375,43 @@ export async function executeGeminiGenerateStream(
         lastError = `Yanıt eksik kesildi (<script> kapanmadı, ${currentModel}).`;
         if (hasMore || activeThinkingLevel !== 'LOW') {
           activeThinkingLevel = 'LOW';
-          const nextModel = hasMore ? models[i + 1] : currentModel;
-          sendEvent('status', { stage: 'recovery', model: nextModel, thinkingLevel: 'LOW', mode: built.patchMode ? 'patch' : 'full' });
+          const nextAttempt = attempts.slice(i + 1).find((a) => !depletedKeys.has(a.apiKey)) || attempt;
+          sendEvent('status', {
+            stage: 'recovery',
+            model: nextAttempt.model,
+            tier: nextAttempt.tier,
+            thinkingLevel: 'LOW',
+            mode: built.patchMode ? 'patch' : 'full',
+          });
           if (!hasMore) {
-            models.push(currentModel);
+            attempts.push(attempt);
           }
           continue;
         }
         throw new Error(lastError);
       }
 
-      sendEvent('done', { ...parsedEnvelope, usedModel: currentModel });
-      return { ...parsedEnvelope, usedModel: currentModel };
+      sendEvent('done', { ...parsedEnvelope, usedModel: currentModel, usedTier: currentTier });
+      return { ...parsedEnvelope, usedModel: currentModel, usedTier: currentTier };
     } catch (err) {
       if (externalSignal?.aborted) {
         throw new Error('İstemci bağlantıyı kapattı.');
       }
-      const safeErr = redactSecret(
+      const safeErr = redactSecrets(
         err instanceof Error ? err.message : String(err),
-        apiKey
+        secrets
       );
       lastError = safeErr;
-      // Only fallback if zero output text has been streamed yet and not a finishReason/auth/client error
       const nonRetryableFinish =
         safeErr.includes('maksimum token sınırına') || safeErr.includes('güvenlik filtresi');
+      const remainingValid = attempts.slice(i + 1).some((a) => !depletedKeys.has(a.apiKey));
       if (
-        hasMore &&
+        remainingValid &&
         rawText.length === 0 &&
         !nonRetryableFinish &&
         !safeErr.includes('(400,') &&
         !safeErr.includes('(401,') &&
-        !safeErr.includes('(403,')
+        !(safeErr.includes('(403,') && !isBillingOrQuotaFailure(403, safeErr))
       ) {
         continue;
       }
@@ -1216,30 +1428,34 @@ export async function executeGeminiGenerateStream(
   throw new Error(lastError || 'Gemini akış hatası: Tüm modeller başarısız oldu.');
 }
 
-export async function executeGeminiCheck(body, serverKey = '') {
-  const rawKey = typeof body?.apiKey === 'string' && body.apiKey.trim()
-    ? body.apiKey
-    : serverKey;
-  const apiKey = validateApiKey(rawKey);
+export async function executeGeminiCheck(body, serverKeyOrConfig = '') {
+  const { attempts, secrets } = buildExecutionAttempts({
+    requestedModel: body?.model,
+    userApiKey: body?.apiKey,
+    serverKeyOrConfig,
+  });
   const model = validateModelName(body?.model);
 
-  const { usedModel } = await postGeminiWithFallback({
-    apiKey,
-    model,
+  const { usedModel, usedTier } = await postGeminiWithFallback({
+    attempts,
+    secrets,
+    thinkingLevel: 'LOW',
     payload: {
       contents: [{ role: 'user', parts: [{ text: 'Yanıt olarak yalnızca: BAGLANTI_OK' }] }],
-      generationConfig: { temperature: 0.0, maxOutputTokens: 16 },
+      generationConfig: { temperature: 0.0, maxOutputTokens: 128 },
     },
-    totalTimeoutMs: 25_000,
+    totalTimeoutMs: 35_000,
     errorPrefix: 'Bağlantı reddedildi',
   });
 
   const message =
-    usedModel !== model
-      ? `Bağlantı başarılı (${usedModel}, ${model} yedeği)`
-      : `Bağlantı başarılı (${usedModel})`;
+    usedTier === 'free'
+      ? `Bağlantı başarılı (${usedModel} · ücretsiz yedek)`
+      : usedModel !== model
+        ? `Bağlantı başarılı (${usedModel}, ${model} yedeği)`
+        : `Bağlantı başarılı (${usedModel})`;
 
-  return { message, usedModel };
+  return { message, usedModel, usedTier };
 }
 
 const EXPORT_SYSTEM_INSTRUCTION_TR = `Sen DesigNTT'nin kurumsal yazılım mimarisi ve çoklu teknoloji çıktısı üreten kıdemli çözüm mimarısın.
@@ -1325,12 +1541,12 @@ export function parseExportFilesEnvelope(rawText) {
   return { summary, files };
 }
 
-export async function executeGeminiExportFiles(body, serverKey = '') {
-  const rawKey = typeof body?.apiKey === 'string' && body.apiKey.trim()
-    ? body.apiKey
-    : serverKey;
-  const apiKey = validateApiKey(rawKey);
-  const model = validateModelName(body?.model);
+export async function executeGeminiExportFiles(body, serverKeyOrConfig = '') {
+  const { attempts, secrets } = buildExecutionAttempts({
+    requestedModel: body?.model,
+    userApiKey: body?.apiKey,
+    serverKeyOrConfig,
+  });
   const customPrompt = typeof body?.customPrompt === 'string' ? body.customPrompt.trim() : '';
   if (!customPrompt) {
     throw new Error('Özel mimari talebi boş olamaz.');
@@ -1360,9 +1576,9 @@ export async function executeGeminiExportFiles(body, serverKey = '') {
     .filter((line) => line !== undefined)
     .join('\n');
 
-  const { text, usedModel } = await postGeminiWithFallback({
-    apiKey,
-    model,
+  const { text, usedModel, usedTier } = await postGeminiWithFallback({
+    attempts,
+    secrets,
     thinkingLevel: 'MEDIUM',
     payload: {
       systemInstruction: { parts: [{ text: EXPORT_SYSTEM_INSTRUCTION_TR }] },
@@ -1380,7 +1596,7 @@ export async function executeGeminiExportFiles(body, serverKey = '') {
   try {
     data = JSON.parse(text);
   } catch (err) {
-    throw new Error(redactSecret(`Gemini JSON yanıt hatası: ${err?.message || err}`, apiKey));
+    throw new Error(redactSecrets(`Gemini JSON yanıt hatası: ${err?.message || err}`, secrets));
   }
 
   const rawText = extractCandidateText(data);
@@ -1393,7 +1609,7 @@ export async function executeGeminiExportFiles(body, serverKey = '') {
     throw new Error('AI yanıtından güvenli bir dosya çıkarılamadı.');
   }
 
-  return { summary, files, usedModel };
+  return { summary, files, usedModel, usedTier };
 }
 
 // --- Vercel Serverless Request / Response Helpers ---

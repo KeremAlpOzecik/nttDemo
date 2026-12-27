@@ -1,4 +1,4 @@
-import { getEnvGeminiKey, isSameOriginRequest, sendApiJson } from './_geminiCore.mjs';
+import { getEnvGeminiKeys, isSameOriginRequest, sendApiJson } from './_geminiCore.mjs';
 
 export default async function handler(req, res) {
   if (!isSameOriginRequest(req)) {
@@ -12,6 +12,7 @@ export default async function handler(req, res) {
     return;
   }
 
-  const hasServerKey = Boolean(getEnvGeminiKey(process.env));
+  const { primaryKey, freeKey } = getEnvGeminiKeys(process.env);
+  const hasServerKey = Boolean(primaryKey || freeKey);
   sendApiJson(res, 200, { hasServerKey });
 }

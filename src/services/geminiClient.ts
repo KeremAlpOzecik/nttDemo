@@ -36,6 +36,7 @@ export interface GenerateRevisionResult {
   blueprint: AppBlueprint;
   usedDemoEngine: boolean;
   usedModel?: string;
+  usedTier?: 'paid' | 'free' | 'user';
   appliedMode?: 'patch' | 'full';
 }
 
@@ -524,6 +525,7 @@ export async function generateBlueprintRevision(params: {
     blueprint: nextBlueprint,
     usedDemoEngine: false,
     usedModel: response.usedModel,
+    usedTier: response.usedTier,
     appliedMode: response.appliedMode,
   };
 }

@@ -8,14 +8,19 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   applyHtmlPatches,
+  buildExecutionAttempts,
+  buildFreeTierModelChain,
   buildGenerateContents,
   computeAttemptTimeoutMs,
   computeIdleStallTimeoutMs,
+  executeGeminiGenerate,
   extractCandidateText,
   extractCurrentHtmlFromBlueprint,
   formatCurrentDateNoteTr,
   formatFinishReasonError,
   getMaxOutputTokensForThinking,
+  isAccountDepletedFailure,
+  isBillingOrQuotaFailure,
   isHtmlTruncated,
   normalizeReferenceImages,
   normalizeThinkingLevel,
@@ -725,7 +730,89 @@ try {
   assert.ok(promptPayloadText.includes('HIZLI YAMA'));
   assert.equal(builtPatch.contents.length, 3, 'Error history turn must be filtered out');
 
-  console.log('PASS: server/test-bridge.mjs (18/18 groups)');
+  // 19. Automatic Paid -> Free Tier failover (402 short-circuit + Free model chain)
+  assert.deepEqual(buildFreeTierModelChain('gemini-4-neon'), [
+    'gemini-3.8-flash',
+    'gemini-3.5-flash-lite',
+    'gemini-4-hydrogen',
+    'gemini-3.6-flash',
+    'gemini-3.1-flash-lite',
+  ]);
+  assert.deepEqual(buildFreeTierModelChain('gemini-4-hydrogen'), [
+    'gemini-4-hydrogen',
+    'gemini-3.8-flash',
+    'gemini-3.5-flash-lite',
+    'gemini-3.6-flash',
+    'gemini-3.1-flash-lite',
+  ]);
+  assert.equal(isAccountDepletedFailure(402, 'Prepay credits depleted'), true);
+  assert.equal(isAccountDepletedFailure(403, 'Monthly spend cap reached'), true);
+  assert.equal(isAccountDepletedFailure(403, 'API key not valid'), false);
+  assert.equal(isBillingOrQuotaFailure(429, 'Quota exceeded'), true);
+  assert.equal(isBillingOrQuotaFailure(401, 'Unauthorized'), false);
+
+  const dualPlan = buildExecutionAttempts({
+    requestedModel: 'gemini-4-neon',
+    serverKeyOrConfig: { primaryKey: 'PAID_KEY_SECRET_1', freeKey: 'FREE_KEY_SECRET_2' },
+  });
+  assert.equal(dualPlan.attempts[0].tier, 'paid');
+  assert.equal(dualPlan.attempts[0].model, 'gemini-4-neon');
+  const firstFree = dualPlan.attempts.find((a) => a.tier === 'free');
+  assert.ok(firstFree);
+  assert.equal(firstFree.model, 'gemini-3.8-flash');
+
+  // Mock fetch: first call (Paid key) returns 402 -> must short-circuit straight to Free key (only 2 total calls!)
+  const origFetch = globalThis.fetch;
+  const seenCalls = [];
+  globalThis.fetch = async (url, init) => {
+    seenCalls.push({ url: String(url), key: init?.headers?.['x-goog-api-key'] });
+    if (init?.headers?.['x-goog-api-key'] === 'PAID_KEY_SECRET_1') {
+      return new Response(
+        JSON.stringify({ error: { message: 'Prepay credits depleted' } }),
+        { status: 402, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    return new Response(
+      JSON.stringify({
+        candidates: [
+          {
+            finishReason: 'STOP',
+            content: {
+              parts: [
+                {
+                  text: '<<<META>>>\n{"assistantMessage":"Ücretsiz yedek ile üretildi."}\n<<<HTML>>>\n<!DOCTYPE html><html><body>OK</body></html>\n<<<END>>>',
+                },
+              ],
+            },
+          },
+        ],
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    );
+  };
+  try {
+    const failoverRes = await executeGeminiGenerate(
+      {
+        prompt: 'Yeni portal tasarla',
+        model: 'gemini-4-neon',
+        fromScratch: true,
+        currentBlueprintJson: '{}',
+      },
+      { primaryKey: 'PAID_KEY_SECRET_1', freeKey: 'FREE_KEY_SECRET_2' }
+    );
+    assert.equal(seenCalls.length, 2, '402 on paid key must immediately short-circuit to free key');
+    assert.equal(seenCalls[0].key, 'PAID_KEY_SECRET_1');
+    assert.ok(seenCalls[0].url.includes('gemini-4-neon'));
+    assert.equal(seenCalls[1].key, 'FREE_KEY_SECRET_2');
+    assert.ok(seenCalls[1].url.includes('gemini-3.8-flash'));
+    assert.equal(failoverRes.usedModel, 'gemini-3.8-flash');
+    assert.equal(failoverRes.usedTier, 'free');
+    assert.equal(failoverRes.assistantMessage, 'Ücretsiz yedek ile üretildi.');
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+
+  console.log('PASS: server/test-bridge.mjs (19/19 groups)');
 } finally {
   await new Promise((resolve) => server.close(resolve));
   fs.rmSync(tmpBase, { recursive: true, force: true });

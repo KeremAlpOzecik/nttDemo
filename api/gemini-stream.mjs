@@ -1,6 +1,6 @@
 import {
   executeGeminiGenerateStream,
-  getEnvGeminiKey,
+  getEnvGeminiKeys,
   isSameOriginRequest,
   readApiBody,
   sendApiJson,
@@ -59,8 +59,8 @@ export default async function handler(req, res) {
   }, 8000);
 
   try {
-    const serverKey = getEnvGeminiKey(process.env);
-    await executeGeminiGenerateStream(body, serverKey, sendEvent, {
+    const serverKeys = getEnvGeminiKeys(process.env);
+    await executeGeminiGenerateStream(body, serverKeys, sendEvent, {
       signal: requestAbort.signal,
     });
   } catch (err) {

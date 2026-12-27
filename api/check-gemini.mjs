@@ -1,6 +1,6 @@
 import {
   executeGeminiCheck,
-  getEnvGeminiKey,
+  getEnvGeminiKeys,
   isSameOriginRequest,
   readApiBody,
   sendApiJson,
@@ -20,8 +20,8 @@ export default async function handler(req, res) {
 
   try {
     const body = await readApiBody(req);
-    const serverKey = getEnvGeminiKey(process.env);
-    const result = await executeGeminiCheck(body, serverKey);
+    const serverKeys = getEnvGeminiKeys(process.env);
+    const result = await executeGeminiCheck(body, serverKeys);
     sendApiJson(res, 200, result);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
